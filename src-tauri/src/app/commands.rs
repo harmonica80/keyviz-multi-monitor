@@ -322,6 +322,15 @@ pub fn drawing_set_number_style(app: tauri::AppHandle, rounded: bool, label: Opt
     Ok(())
 }
 
+/// Arrow style (0 single, 1 double, 2 dot), line style (bit0 measure, bit1 dashed), ruler unit (0 mm, 1 cm, 2 m, 3 inch).
+#[tauri::command]
+pub fn drawing_set_extra_styles(app: tauri::AppHandle, arrow: u8, line: u8, ruler: u8) -> Result<(), String> {
+    let state = app.state::<Mutex<AppState>>();
+    let app_state = state.lock().map_err(|error| error.to_string())?;
+    app_state.drawing_overlay.set_extra_styles(arrow.min(2), line.min(3), ruler.min(3));
+    Ok(())
+}
+
 #[tauri::command]
 pub fn drawing_set_text_outline(app: tauri::AppHandle, color: Option<String>) -> Result<(), String> {
     let state = app.state::<Mutex<AppState>>();

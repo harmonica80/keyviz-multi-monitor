@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -240,3 +240,15 @@
 - 主題 `ocean`（id 不變）改為 Royal Blue：fill #1e62d8、accent #e8f0ff、selectedInk #1e62d8、divider #6b98e6（drawing-themes.json 前後端共用）；i18n「03 Royal Blue」→「03 寶藍色」。
 
 - 已發佈為正式版 v1.0.54（main fast-forward，workflow_dispatch release_tag=v1.0.54）。
+
+## v1.0.55（測試版）：箭頭／線條樣式、直尺、量角器
+
+- 原生（`native_drawing.rs` + 新檔 `drawing_extras.rs`，`include!` 在 drawing_mosaic.rs 之後）：`NativeTool` 新增 `ArrowDouble`、`ArrowDot`、`LineDashed`、`LineMeasure`、`LineMeasureDashed`、`Ruler`（選擇用）、`RulerMm/Cm/M/In`、`Protractor`（兩份 enum 都要加）。`as_str` 把樣式變體映射回 `arrow`／`line`／`ruler`／`protractor`。樣式變體是一般的 `DrawingItem::Shape`，所以存檔、復原、移動、縮放、旋轉全部沿用既有邏輯。
+- 樣式選擇：`DrawingCommand::SetExtraStyles(arrow, line, ruler)`（Tauri 指令 `drawing_set_extra_styles(arrow, line, ruler)`）。arrow 0 單邊（原錐形箭頭）/1 雙邊/2 圓點；line bit0=測量線、bit1=虛線；ruler 0 mm/1 cm/2 m/3 inch。`begin_drawing_at` 的通用分支以 `styled_tool` 轉成實際變體。
+- 繪製：`draw_shape` 在錐形箭頭之後呼叫 `draw_extra_shape`。直尺為空心外框（寬 `RULER_THICKNESS`=52px）加刻度與數字，實際尺寸以 96 dpi 換算（1 mm = 3.78 px、1 inch = 96 px、公尺尺每 1 cm 一小格、每 10 cm 標數字）；量角器為半圓外框，每度刻度、每 10° 數字（外圈 0→180、內圈 180→0），rect-like（加入五處 rect-like 清單），可縮放旋轉。兩者皆不填色（避免遮住底下畫面）。
+- 直尺流程：選直尺後第一次點擊設起點（`ruler_armed`，`active` 為預覽 Shape），滑鼠移動（不需按住）更新終點；第二次點擊（距離 ≥ 8px）呼叫 `ruler_second_click`。`on_left_button_up` 在 armed 時忽略；`SetTool`、`Hide` 會取消。量角器單擊即 `protractor_place`（預設半徑 180px，點擊處為基線中心）。
+- 加入後：`insert_bottom_and_select` 把物件 `insert(0, …)`（最底層）、`record_change`、切到 `Select` 工具並選取該物件、發出 `drawing-tool-changed: select`（前端只更新本地狀態，不會再 invoke，所以選取不會被清掉）。AppState 的 `drawing_tool` 不更新（Select 不算最後使用工具）。
+- 物件範圍：`drawing_bounds` 與 `drawing_selection_padding` 對尺／雙箭頭／測量線加大 padding（`extra_shape_bounds_padding`）。
+- 前端：`drawing-tools.tsx` 新增 `ruler`（lucide Ruler）、`protractor`（自製圖示）；store 新增 `arrowStyle/lineKind/lineDash/rulerUnit`（merge/migrate 皆有 normalize，不需升 version）；`drawing-toolbar-view.tsx` 新增 `OptionGrid` 元件（箭頭 3 選 1 直列、線條兩組 2 欄、尺規單位 2×2）；`screen-drawing.tsx` 以 effect 呼叫 `drawing_set_extra_styles`；i18n 新增對應中文。
+- 已知限制／假設：公𨤳＝公釐；實際尺寸以 96 dpi 為準（未讀取螢幕實際 DPI／縮放）；公尺尺在螢幕上很長（1 m ≈ 3780px）；尺規第二次點擊前的游標仍是十字游標，尺以預覽跟隨。
+- Windows 專用程式碼無法在 Linux 編譯，需看 CI；新增單元測試 `ruler_units_and_extra_tools_map_to_their_names`。

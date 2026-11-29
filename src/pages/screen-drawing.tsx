@@ -36,7 +36,7 @@ type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
-  | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic"; start: Point; end: Point; color: string; width: number }
+  | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number }
   | { tool: "text"; start: Point; text: string; color: string; width: number }
   | { tool: "number"; center: Point; value: number; color: string; width: number };
 type DrawingCommand =
@@ -269,6 +269,14 @@ export default function ScreenDrawing() {
   const setNumberStyle = useDrawingToolbar((state) => state.setNumberStyle);
   const numberLabel = useDrawingToolbar((state) => state.numberLabel);
   const setNumberLabel = useDrawingToolbar((state) => state.setNumberLabel);
+  const arrowStyle = useDrawingToolbar((state) => state.arrowStyle);
+  const setArrowStyle = useDrawingToolbar((state) => state.setArrowStyle);
+  const lineKind = useDrawingToolbar((state) => state.lineKind);
+  const setLineKind = useDrawingToolbar((state) => state.setLineKind);
+  const lineDash = useDrawingToolbar((state) => state.lineDash);
+  const setLineDash = useDrawingToolbar((state) => state.setLineDash);
+  const rulerUnit = useDrawingToolbar((state) => state.rulerUnit);
+  const setRulerUnit = useDrawingToolbar((state) => state.setRulerUnit);
   const textOutline = useDrawingToolbar((state) => state.textOutline);
   const setTextOutline = useDrawingToolbar((state) => state.setTextOutline);
   const hoverEdit = useDrawingToolbar((state) => state.hoverEdit);
@@ -503,6 +511,16 @@ export default function ScreenDrawing() {
     if (!isToolbar) return;
     void invoke("drawing_set_number_style", { rounded: numberStyle === "rounded", label: numberLabel === "letters" ? 1 : numberLabel === "roman" ? 2 : 0 }).catch(console.error);
   }, [isToolbar, numberStyle, numberLabel]);
+
+  // Arrow style (0 single, 1 double, 2 dot), line style (bit 0 measuring, bit 1 dashed), ruler unit.
+  useEffect(() => {
+    if (!isToolbar) return;
+    void invoke("drawing_set_extra_styles", {
+      arrow: arrowStyle === "double" ? 1 : arrowStyle === "dot" ? 2 : 0,
+      line: (lineKind === "measure" ? 1 : 0) + (lineDash === "dashed" ? 2 : 0),
+      ruler: rulerUnit === "mm" ? 0 : rulerUnit === "m" ? 2 : rulerUnit === "in" ? 3 : 1,
+    }).catch(console.error);
+  }, [isToolbar, arrowStyle, lineKind, lineDash, rulerUnit]);
 
   /** Dragging ends: near the top/bottom edge of a screen the toolbar becomes horizontal. */
   const handleToolbarDrag = useCallback(async () => {
@@ -1019,6 +1037,14 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       onNumberStyle={setNumberStyle}
       numberLabel={numberLabel}
       onNumberLabel={setNumberLabel}
+      arrowStyle={arrowStyle}
+      onArrowStyle={setArrowStyle}
+      lineKind={lineKind}
+      onLineKind={setLineKind}
+      lineDash={lineDash}
+      onLineDash={setLineDash}
+      rulerUnit={rulerUnit}
+      onRulerUnit={setRulerUnit}
       textOutline={textOutline}
       onTextOutline={setTextOutline}
       onToggleMore={() => void toggleMore()}

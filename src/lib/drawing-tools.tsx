@@ -5,6 +5,7 @@ import {
   Minus,
   MousePointer2,
   Pencil,
+  Ruler,
   Square,
   SquareDashedMousePointer,
   Type,
@@ -25,7 +26,9 @@ export type DrawingTool =
   | "number"
   | "check-mark"
   | "cross-mark"
-  | "mosaic";
+  | "mosaic"
+  | "ruler"
+  | "protractor";
 
 export interface DrawingToolDefinition {
   id: DrawingTool;
@@ -77,6 +80,16 @@ export const MosaicIcon = () => (
   </svg>
 );
 
+/** Protractor: a half disc with degree ticks. */
+export const ProtractorIcon = () => (
+  <svg viewBox="0 0 24 24" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round">
+    <path d="M3 18 A9 9 0 0 1 21 18 Z" />
+    <path d="M12 18 V13.5" />
+    <path d="M12 18 L7.2 12.2" />
+    <path d="M12 18 L16.8 12.2" />
+  </svg>
+);
+
 export const CheckMarkIcon = () => <SymbolToolIcon symbol="✓" />;
 export const CrossMarkIcon = () => <SymbolToolIcon symbol="✕" />;
 
@@ -94,6 +107,8 @@ export const DRAWING_TOOLS: DrawingToolDefinition[] = [
   { id: "mosaic", label: "Mosaic", icon: MosaicIcon, canHide: true },
   { id: "text", label: "Text", icon: Type, canHide: true },
   { id: "line", label: "Line", icon: Minus, canHide: true },
+  { id: "ruler", label: "Ruler", icon: Ruler, canHide: true },
+  { id: "protractor", label: "Protractor", icon: ProtractorIcon, canHide: true },
 ];
 
 export const DRAWING_TOOL_BY_ID = Object.fromEntries(

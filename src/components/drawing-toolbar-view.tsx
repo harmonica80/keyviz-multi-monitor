@@ -5,7 +5,7 @@ import type { useOverlayProbe } from "@/lib/overlay-probe";
 import type { DrawingToolbarItem, RadialStyle } from "@/stores/drawing_toolbar";
 import { DEFAULT_TOOLBAR_COLORS } from "@/lib/radial-colors";
 import { visibleUnitCount } from "@/lib/toolbar-layout";
-import type { NumberLabel, NumberStyle, TextOutline } from "@/stores/drawing_toolbar";
+import type { ArrowStyle, LineDash, LineKind, NumberLabel, NumberStyle, RulerUnit, TextOutline } from "@/stores/drawing_toolbar";
 import { Check, EyeOff, FileJson, FolderOpen, GripHorizontal, Group, ImageDown, Keyboard, KeyboardOff, MoreHorizontal, Redo2, Undo2, RefreshCw, Settings, Trash2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
@@ -41,6 +41,15 @@ interface DrawingToolbarViewProps {
   /** Digits (123) or letters (ABC) inside the number marker. */
   numberLabel?: NumberLabel;
   onNumberLabel?: (label: NumberLabel) => void;
+  /** Arrow / line / ruler options, shown while the matching tool is active. */
+  arrowStyle?: ArrowStyle;
+  onArrowStyle?: (style: ArrowStyle) => void;
+  lineKind?: LineKind;
+  onLineKind?: (kind: LineKind) => void;
+  lineDash?: LineDash;
+  onLineDash?: (dash: LineDash) => void;
+  rulerUnit?: RulerUnit;
+  onRulerUnit?: (unit: RulerUnit) => void;
   /** Text outline option, shown while the text tool is active. */
   textOutline?: TextOutline;
   onTextOutline?: (outline: TextOutline) => void;
@@ -84,9 +93,47 @@ interface DrawingToolbarViewProps {
 
 const noop = () => {};
 
+interface OptionGridProps {
+  label: string;
+  columns: number;
+  value: string;
+  onChange: (value: string) => void;
+  options: { value: string; title: string; icon?: ReactNode; text?: string }[];
+}
+
+/** A small group of option buttons (line icons or short text) for the active tool. */
+function OptionGrid({ label, columns, value, onChange, options }: OptionGridProps) {
+  return (
+    <div
+      className="drawing-number-style drawing-option-grid"
+      role="group"
+      aria-label={label}
+      style={{ "--cols": columns } as CSSProperties}
+    >
+      {options.map((option) => (
+        <button
+          key={option.value}
+          className={value === option.value ? "active" : ""}
+          aria-pressed={value === option.value}
+          title={option.title}
+          aria-label={option.title}
+          onClick={() => onChange(option.value)}
+        >
+          <svg viewBox="0 0 20 20" aria-hidden="true" fill="currentColor" stroke="currentColor" strokeWidth="1.8" strokeLinecap="round" strokeLinejoin="round">
+            {option.text ? (
+              <text x="10" y="14" textAnchor="middle" fontSize="11" fontWeight="700" stroke="none" className="drawing-number-digit">{option.text}</text>
+            ) : option.icon}
+          </svg>
+        </button>
+      ))}
+    </div>
+  );
+}
+
 export function DrawingToolbarView({
   toolbarRef, shellRef, orientation = "vertical", iconScale = 1, maxMain = 0,
   morePanel = { open: false, side: "right" }, onToggleMore, numberStyle = "circle", onNumberStyle, numberLabel = "digits", onNumberLabel,
+  arrowStyle = "single", onArrowStyle, lineKind = "straight", onLineKind, lineDash = "solid", onLineDash, rulerUnit = "cm", onRulerUnit,
   textOutline = { enabled: false, color: "#000000" }, onTextOutline, onOverflowChange,
   toolbarItems, radialStyle, colors = DRAWING_TOOLBAR_COLORS, preview = false,
   tool = "pen", color = DRAWING_TOOLBAR_COLORS[0], width = 5,
@@ -230,6 +277,75 @@ export function DrawingToolbarView({
             </div>
           )}
         </div>
+      ),
+    });
+  }
+  if (tool === "arrow") {
+    units.push({
+      key: "arrow-style",
+      node: (
+        <OptionGrid
+          label={t("Arrow style")}
+          columns={1}
+          value={arrowStyle}
+          onChange={(value) => onArrowStyle?.(value as ArrowStyle)}
+          options={[
+            { value: "single", title: t("Single arrow"), icon: <path d="M3 17 L13.5 6.5 M17 3 L16 11 L9 4 Z" /> },
+            { value: "double", title: t("Double arrow"), icon: <path d="M5.5 14.5 L14.5 5.5 M3 17 L4 10 L10 16 Z M17 3 L16 10 L10 4 Z" /> },
+            { value: "dot", title: t("Dot arrow"), icon: <path d="M5 15 L13.5 6.5 M17 3 L16 11 L9 4 Z M5 15 m-2.4 0 a2.4 2.4 0 1 0 4.8 0 a2.4 2.4 0 1 0 -4.8 0" /> },
+          ]}
+        />
+      ),
+    });
+  }
+  if (tool === "line") {
+    units.push({
+      key: "line-kind",
+      node: (
+        <OptionGrid
+          label={t("Line type")}
+          columns={2}
+          value={lineKind}
+          onChange={(value) => onLineKind?.(value as LineKind)}
+          options={[
+            { value: "straight", title: t("Straight line"), icon: <path d="M3 10 H17" /> },
+            { value: "measure", title: t("Measuring line"), icon: <path d="M3 10 H17 M3.5 5 V15 M16.5 5 V15" /> },
+          ]}
+        />
+      ),
+    });
+    units.push({
+      key: "line-dash",
+      node: (
+        <OptionGrid
+          label={t("Line style")}
+          columns={2}
+          value={lineDash}
+          onChange={(value) => onLineDash?.(value as LineDash)}
+          options={[
+            { value: "solid", title: t("Solid line"), icon: <path d="M3 10 H17" /> },
+            { value: "dashed", title: t("Dashed line"), icon: <path d="M2.5 10 H6 M8.3 10 H11.7 M14 10 H17.5" /> },
+          ]}
+        />
+      ),
+    });
+  }
+  if (tool === "ruler") {
+    units.push({
+      key: "ruler-unit",
+      node: (
+        <OptionGrid
+          label={t("Ruler unit")}
+          columns={2}
+          value={rulerUnit}
+          onChange={(value) => onRulerUnit?.(value as RulerUnit)}
+          options={[
+            { value: "mm", title: t("Millimetre"), text: "mm" },
+            { value: "cm", title: t("Centimetre"), text: "cm" },
+            { value: "m", title: t("Metre"), text: "m" },
+            { value: "in", title: t("Inch"), text: "in" },
+          ]}
+        />
       ),
     });
   }

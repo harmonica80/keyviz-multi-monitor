@@ -71,6 +71,7 @@ mod platform {
     include!("drawing_zoom.rs");
     include!("drawing_snip.rs");
     include!("drawing_mosaic.rs");
+    include!("drawing_extras.rs");
 
     #[repr(C)]
     struct GdiplusStartupInput {
@@ -196,6 +197,17 @@ mod platform {
         CheckMark,
         CrossMark,
         Mosaic,
+        ArrowDouble,
+        ArrowDot,
+        LineDashed,
+        LineMeasure,
+        LineMeasureDashed,
+        Ruler,
+        RulerMm,
+        RulerCm,
+        RulerM,
+        RulerIn,
+        Protractor,
     }
 
     impl NativeTool {
@@ -214,6 +226,10 @@ mod platform {
                 Self::CheckMark => "check-mark",
                 Self::CrossMark => "cross-mark",
                 Self::Mosaic => "mosaic",
+                Self::ArrowDouble | Self::ArrowDot => "arrow",
+                Self::LineDashed | Self::LineMeasure | Self::LineMeasureDashed => "line",
+                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerM | Self::RulerIn => "ruler",
+                Self::Protractor => "protractor",
             }
         }
     }
@@ -287,6 +303,7 @@ mod platform {
         SetColor(String),
         SetWidth(i32),
         SetNumberStyle(bool, u8),
+        SetExtraStyles(u8, u8, u8),
         SetTextOutline(Option<String>),
         Clear,
         Undo,
@@ -503,6 +520,10 @@ mod platform {
         next_number: u32,
         number_rounded: bool,
         number_letters: u8,
+        arrow_style: u8,
+        line_style: u8,
+        ruler_unit: u8,
+        ruler_armed: bool,
         text_outline: Option<COLORREF>,
         cursor: HCURSOR,
         cursor_owned: bool,
@@ -883,6 +904,13 @@ mod platform {
             let _ = sender.send(DrawingCommand::SetNumberStyle(rounded, label));
         }
 
+        pub fn set_extra_styles(&self, arrow: u8, line: u8, ruler: u8) {
+            let Some(sender) = &self.sender else {
+                return;
+            };
+            let _ = sender.send(DrawingCommand::SetExtraStyles(arrow, line, ruler));
+        }
+
         pub fn clear(&self) {
             let Some(sender) = &self.sender else {
                 return;
@@ -1073,6 +1101,8 @@ mod platform {
             "check-mark" => Some(NativeTool::CheckMark),
             "cross-mark" => Some(NativeTool::CrossMark),
             "mosaic" => Some(NativeTool::Mosaic),
+            "ruler" => Some(NativeTool::Ruler),
+            "protractor" => Some(NativeTool::Protractor),
             _ => None,
         }
     }
@@ -1140,6 +1170,10 @@ mod platform {
                     next_number: 1,
                     number_rounded: false,
                     number_letters: 0,
+                    arrow_style: 0,
+                    line_style: 0,
+                    ruler_unit: 1,
+                    ruler_armed: false,
                     text_outline: None,
                     cursor,
                     cursor_owned,
@@ -1702,6 +1736,7 @@ mod platform {
             DrawingCommand::Hide => {
                 state.input_epoch = state.input_epoch.wrapping_add(1);
                 state.hover_edit_active = false;
+                state.ruler_armed = false;
                 cancel_text_editor(state);
                 state.history = DrawingHistory::default();
                 state.gesture_before = None;
@@ -1731,6 +1766,7 @@ mod platform {
                 finish_gesture_history(state);
                 remember_tool_width(state);
                 state.active = None;
+                state.ruler_armed = false;
                 ReleaseCapture();
                 let click_through = matches!(tool, NativeTool::Pointer);
                 state.tool = tool;
@@ -1792,6 +1828,17 @@ mod platform {
                 state.number_letters = label;
                 if matches!(state.tool, NativeTool::Number) {
                     replace_tool_cursor(state, false);
+                }
+                refresh_overlay(state);
+            }
+            DrawingCommand::SetExtraStyles(arrow, line, ruler) => {
+                state.arrow_style = arrow.min(2);
+                state.line_style = line.min(3);
+                state.ruler_unit = ruler.min(3);
+                if state.ruler_armed {
+                    // The armed ruler follows the unit that was just picked.
+                    let unit = ruler_tool_for_unit(state.ruler_unit);
+                    if let Some(ActiveDrawing::Shape { tool, .. }) = state.active.as_mut() { *tool = unit; }
                 }
                 refresh_overlay(state);
             }
@@ -2301,6 +2348,10 @@ mod platform {
             state.input_hwnd = Some(hwnd);
         }
 
+        if state.ruler_armed {
+            ruler_second_click(state, point);
+            return;
+        }
         commit_text_editor(state);
         finish_gesture_history(state);
         // A click re-targets the hover selection (new object, handles, or nothing).
@@ -2337,6 +2388,22 @@ mod platform {
         state.gesture_before = Some(state.drawings.clone());
         match state.tool.clone() {
             NativeTool::Pointer | NativeTool::Select => {}
+            NativeTool::Ruler => {
+                // First click: fix the start; the ruler then follows the cursor until the second click.
+                state.ruler_armed = true;
+                state.gesture_before = None;
+                state.active = Some(ActiveDrawing::Shape {
+                    tool: ruler_tool_for_unit(state.ruler_unit),
+                    start: point,
+                    end: point,
+                    color: state.color,
+                    width: state.width.max(1),
+                });
+            }
+            NativeTool::Protractor => {
+                state.gesture_before = None;
+                protractor_place(state, point);
+            }
             NativeTool::Text => {
                 create_text_editor(state, point);
             }
@@ -2404,6 +2471,7 @@ mod platform {
                 if matches!(tool, NativeTool::Mosaic) {
                     mosaic_prepare(state, point);
                 }
+                let tool = styled_tool(state, tool);
                 state.active = Some(ActiveDrawing::Shape {
                     tool,
                     start: point,
@@ -2448,6 +2516,11 @@ mod platform {
                 menu.hovered = hovered;
                 refresh_overlay(state);
             }
+            return;
+        }
+        if state.ruler_armed {
+            if let Some(ActiveDrawing::Shape { end, .. }) = state.active.as_mut() { *end = point; }
+            refresh_overlay(state);
             return;
         }
         if state.active.is_none() && state.selection.is_none() {
@@ -2495,6 +2568,9 @@ mod platform {
         }
         if state.radial.is_some() || state.radial_ignore_up {
             state.radial_ignore_up = false;
+            return;
+        }
+        if state.ruler_armed {
             return;
         }
         let point = virtual_point_from_client(state, hwnd, lparam_point(_lparam))
@@ -3449,6 +3525,7 @@ mod platform {
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
                         | NativeTool::Mosaic
+                        | NativeTool::Protractor
                         | NativeTool::CheckMark
                         | NativeTool::CrossMark
                 ) {
@@ -3474,6 +3551,7 @@ mod platform {
                 NativeTool::Rectangle
                     | NativeTool::Ellipse
                     | NativeTool::Mosaic
+                    | NativeTool::Protractor
                     | NativeTool::CheckMark
                     | NativeTool::CrossMark
             ) =>
@@ -3502,8 +3580,12 @@ mod platform {
             DrawingItem::Stroke { width, .. } => (*width).max(1) as f64 + 5.0,
             DrawingItem::Shape { tool, width, .. } => {
                 let padding = (*width).max(1) as f64 + 5.0;
-                if matches!(tool, NativeTool::Arrow) {
+                if matches!(tool, NativeTool::Arrow | NativeTool::ArrowDouble | NativeTool::ArrowDot) {
                     padding.max(22.0)
+                } else if is_ruler_tool(*tool) {
+                    padding.max(RULER_THICKNESS as f64 + 6.0)
+                } else if matches!(tool, NativeTool::LineMeasure | NativeTool::LineMeasureDashed) {
+                    padding.max(20.0)
                 } else {
                     padding
                 }
@@ -3798,6 +3880,7 @@ mod platform {
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
                         | NativeTool::Mosaic
+                        | NativeTool::Protractor
                         | NativeTool::CheckMark
                         | NativeTool::CrossMark
                 ) {
@@ -3897,6 +3980,7 @@ mod platform {
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
                         | NativeTool::Mosaic
+                        | NativeTool::Protractor
                         | NativeTool::CheckMark
                         | NativeTool::CrossMark
                 ) {
@@ -4074,12 +4158,13 @@ mod platform {
                 rotation,
                 ..
             } => {
-                let padding = (*width).max(1) + 5;
+                let padding = (*width).max(1) + 5 + extra_shape_bounds_padding(*tool);
                 let points = if matches!(
                     tool,
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
                         | NativeTool::Mosaic
+                        | NativeTool::Protractor
                         | NativeTool::CheckMark
                         | NativeTool::CrossMark
                 ) {
@@ -4714,6 +4799,9 @@ mod platform {
         }
         if matches!(tool, NativeTool::Arrow) {
             draw_tapered_arrow(dc, start, end, color, width.max(1));
+            return;
+        }
+        if draw_extra_shape(dc, tool, start, end, color, width, rotation) {
             return;
         }
         if draw_antialiased_shape(dc, &tool, start, end, color, width, rotation) {
@@ -6044,6 +6132,24 @@ mod platform {
         }
 
         #[test]
+        fn ruler_units_and_extra_tools_map_to_their_names() {
+            assert_eq!(ruler_tool_for_unit(0), NativeTool::RulerMm);
+            assert_eq!(ruler_tool_for_unit(1), NativeTool::RulerCm);
+            assert_eq!(ruler_tool_for_unit(2), NativeTool::RulerM);
+            assert_eq!(ruler_tool_for_unit(3), NativeTool::RulerIn);
+            assert!(is_ruler_tool(NativeTool::RulerIn) && !is_ruler_tool(NativeTool::Line));
+            assert_eq!(NativeTool::ArrowDot.as_str(), "arrow");
+            assert_eq!(NativeTool::LineMeasureDashed.as_str(), "line");
+            assert_eq!(NativeTool::RulerCm.as_str(), "ruler");
+            assert_eq!(parse_tool("protractor"), Some(NativeTool::Protractor));
+            assert_eq!(parse_tool("ruler"), Some(NativeTool::Ruler));
+            assert_eq!(label_tenths(3), "0.3");
+            assert_eq!(label_tenths(10), "1");
+            assert_eq!(label_tenths(15), "1.5");
+            assert_eq!(label_tens(2), "20");
+        }
+
+        #[test]
         fn settings_waits_for_native_pointer_transition() {
             let (sender, receiver) = mpsc::channel();
             let overlay = NativeDrawingOverlay { sender: Some(WakingSender::new(sender, WakeHandle::new())) };
@@ -6301,6 +6407,17 @@ mod platform_stub {
         CheckMark,
         CrossMark,
         Mosaic,
+        ArrowDouble,
+        ArrowDot,
+        LineDashed,
+        LineMeasure,
+        LineMeasureDashed,
+        Ruler,
+        RulerMm,
+        RulerCm,
+        RulerM,
+        RulerIn,
+        Protractor,
     }
 
     impl NativeTool {
@@ -6319,6 +6436,10 @@ mod platform_stub {
                 Self::CheckMark => "check-mark",
                 Self::CrossMark => "cross-mark",
                 Self::Mosaic => "mosaic",
+                Self::ArrowDouble | Self::ArrowDot => "arrow",
+                Self::LineDashed | Self::LineMeasure | Self::LineMeasureDashed => "line",
+                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerM | Self::RulerIn => "ruler",
+                Self::Protractor => "protractor",
             }
         }
     }
@@ -6377,6 +6498,7 @@ mod platform_stub {
         pub fn set_color(&self, _color: &str) {}
         pub fn set_width(&self, _width: i32) {}
         pub fn set_number_rounded(&self, _rounded: bool, _label: u8) {}
+        pub fn set_extra_styles(&self, _arrow: u8, _line: u8, _ruler: u8) {}
         pub fn set_text_outline(&self, _color: Option<String>) {}
         pub fn clear(&self) {}
         pub fn undo(&self) {}

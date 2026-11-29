@@ -811,3 +811,10 @@ body,
 .drawing-text-outline .drawing-outline-palette button.active {
   outline: 2px solid var(--tool-accent);
 }
+
+/* Option buttons of the arrow / line / ruler tools (same look as the number options). */
+.drawing-unit > .drawing-option-grid { grid-template-columns: repeat(var(--cols, 2), 1fr); }
+.drawing-option-grid button svg { opacity: 0.7; }
+.drawing-option-grid button.active svg { opacity: 1; }
+.drawing-option-grid .drawing-number-digit,
+.drawing-option-grid button.active .drawing-number-digit { fill: currentColor; }
