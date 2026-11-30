@@ -28,6 +28,28 @@ const HANDLES: { id: Handle; fx: number; fy: number; cursor: string }[] = [
 ];
 
 const MIN_SIZE = 4;
+const LAST_REGION_KEY = "keyviz-snip-last-region";
+
+/** The last region that was used, in image pixels, kept for the B key. */
+type LastRegion = { x: number; y: number; w: number; h: number };
+const loadLastRegion = (): LastRegion | null => {
+  try {
+    const value = JSON.parse(localStorage.getItem(LAST_REGION_KEY) ?? "null");
+    if (value && [value.x, value.y, value.w, value.h].every((n) => Number.isFinite(n)) && value.w > 0 && value.h > 0) {
+      return value as LastRegion;
+    }
+  } catch {
+    // ignore unreadable data
+  }
+  return null;
+};
+const saveLastRegion = (region: LastRegion) => {
+  try {
+    localStorage.setItem(LAST_REGION_KEY, JSON.stringify(region));
+  } catch {
+    // remembering is optional
+  }
+};
 const TOOLBAR_W = 5 * 36 + 4 * 2 + 8 + 1;
 const TOOLBAR_H = 40;
 
@@ -92,6 +114,7 @@ export default function SnipPage() {
       if (!rect || busy || rect.w < 1 || rect.h < 1) return;
       setBusy(true);
       const k = scale();
+      saveLastRegion({ x: rect.x * k, y: rect.y * k, w: rect.w * k, h: rect.h * k });
       try {
         const result = await invoke<{ path: string | null }>("snip_action", {
           kind,
@@ -123,10 +146,26 @@ export default function SnipPage() {
       } else if (event.key.toLowerCase() === "c" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         void run("copy");
+      } else if (event.key.toLowerCase() === "b" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // B: use the last region again (clamped to this screen layout).
+        event.preventDefault();
+        const last = loadLastRegion();
+        if (!last) {
+          setNotice({ text: t("No previous area yet"), error: true });
+          return;
+        }
+        const k = scale();
+        const maxW = window.innerWidth;
+        const maxH = window.innerHeight;
+        const x = clamp(last.x / k, 0, maxW);
+        const y = clamp(last.y / k, 0, maxH);
+        setRect({ x, y, w: Math.min(last.w / k, maxW - x), h: Math.min(last.h / k, maxH - y) });
+        setNotice(null);
       }
     };
     window.addEventListener("keydown", onKey);
     return () => window.removeEventListener("keydown", onKey);
+    // eslint-disable-next-line react-hooks/exhaustive-deps
   }, [cancel, run]);
 
   const bounds = () => ({ w: window.innerWidth, h: window.innerHeight });
@@ -236,7 +275,7 @@ export default function SnipPage() {
       `}</style>
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
-      {!rect && <div className="snip-hint">{t("Drag to select an area · Esc to cancel")}</div>}
+      {!rect && <div className="snip-hint">{t("Drag to select an area · B repeat last area · Esc to cancel")}</div>}
       {rect && (
         <>
           <div className="snip-box" style={{ left: rect.x - 1, top: rect.y - 1, width: rect.w + 2, height: rect.h + 2 }} />

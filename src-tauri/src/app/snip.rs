@@ -183,7 +183,38 @@ pub fn close_selection(app: &AppHandle) {
     ACTIVE.store(false, Ordering::Relaxed);
     clear_session();
     close_window(app, "snip");
+    restore_taskbar();
 }
+
+/// A topmost window that covers the whole screen makes Windows push the taskbar down; after the
+/// window is gone the taskbar can stay unclickable. Putting it back on top fixes that.
+#[cfg(target_os = "windows")]
+fn restore_taskbar() {
+    use windows::core::{w, PCWSTR};
+    use windows::Win32::Foundation::HWND;
+    use windows::Win32::UI::WindowsAndMessaging::{
+        FindWindowExW, FindWindowW, SetWindowPos, HWND_TOPMOST, SWP_NOACTIVATE, SWP_NOMOVE, SWP_NOSIZE,
+    };
+    unsafe {
+        let raise = |hwnd: HWND| {
+            if hwnd.0 != 0 {
+                let _ = SetWindowPos(hwnd, HWND_TOPMOST, 0, 0, 0, 0, SWP_NOACTIVATE | SWP_NOMOVE | SWP_NOSIZE);
+            }
+        };
+        raise(FindWindowW(w!("Shell_TrayWnd"), PCWSTR::null()));
+        let mut secondary = HWND(0);
+        loop {
+            secondary = FindWindowExW(HWND(0), secondary, w!("Shell_SecondaryTrayWnd"), PCWSTR::null());
+            if secondary.0 == 0 {
+                break;
+            }
+            raise(secondary);
+        }
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn restore_taskbar() {}
 
 #[cfg(target_os = "windows")]
 fn raise_topmost(window: &tauri::WebviewWindow) {

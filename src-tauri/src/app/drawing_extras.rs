@@ -15,28 +15,43 @@ const PX_PER_MM: f64 = PX_PER_INCH / 25.4;
 const PROTRACTOR_RADIUS: i32 = 180;
 const PROTRACTOR_MARGIN: i32 = 26;
 
-fn ruler_tool_for_unit(unit: u8) -> NativeTool {
-    match unit {
-        0 => NativeTool::RulerMm,
-        2 => NativeTool::RulerM,
-        3 => NativeTool::RulerIn,
-        _ => NativeTool::RulerCm,
+fn ruler_tool_for_unit(unit: u8, fill: bool) -> NativeTool {
+    match (unit, fill) {
+        (0, false) => NativeTool::RulerMm,
+        (0, true) => NativeTool::RulerMmF,
+        (2, false) => NativeTool::RulerIn,
+        (2, true) => NativeTool::RulerInF,
+        (_, false) => NativeTool::RulerCm,
+        (_, true) => NativeTool::RulerCmF,
     }
 }
 
 fn is_ruler_tool(tool: NativeTool) -> bool {
     matches!(
         tool,
-        NativeTool::Ruler | NativeTool::RulerMm | NativeTool::RulerCm | NativeTool::RulerM | NativeTool::RulerIn
+        NativeTool::Ruler
+            | NativeTool::RulerMm
+            | NativeTool::RulerCm
+            | NativeTool::RulerIn
+            | NativeTool::RulerMmF
+            | NativeTool::RulerCmF
+            | NativeTool::RulerInF
     )
 }
 
-/// The tool recorded in the drawing for the current arrow / line option.
+fn ruler_has_fill(tool: NativeTool) -> bool {
+    matches!(tool, NativeTool::RulerMmF | NativeTool::RulerCmF | NativeTool::RulerInF)
+}
+
+/// The tool recorded in the drawing for the current arrow / line / shape option.
 fn styled_tool(state: &OverlayState, tool: NativeTool) -> NativeTool {
     match tool {
-        NativeTool::Arrow => match state.arrow_style {
-            1 => NativeTool::ArrowDouble,
-            2 => NativeTool::ArrowDot,
+        NativeTool::Arrow => match (state.arrow_style, state.arrow_dash) {
+            (1, false) => NativeTool::ArrowDouble,
+            (1, true) => NativeTool::ArrowDoubleDashed,
+            (2, false) => NativeTool::ArrowDot,
+            (2, true) => NativeTool::ArrowDotDashed,
+            (_, true) => NativeTool::ArrowDashed,
             _ => NativeTool::Arrow,
         },
         NativeTool::Line => match state.line_style {
@@ -45,8 +60,62 @@ fn styled_tool(state: &OverlayState, tool: NativeTool) -> NativeTool {
             3 => NativeTool::LineMeasureDashed,
             _ => NativeTool::Line,
         },
+        NativeTool::Rectangle if state.shape_dash => NativeTool::RectangleDashed,
+        NativeTool::Ellipse if state.shape_dash => NativeTool::EllipseDashed,
         other => other,
     }
+}
+
+/// Names used in saved JSON files (`as_str` maps the styled variants back to their base tool).
+fn save_tool_name(tool: NativeTool) -> &'static str {
+    match tool {
+        NativeTool::ArrowDouble => "arrow-double",
+        NativeTool::ArrowDot => "arrow-dot",
+        NativeTool::ArrowDashed => "arrow-dashed",
+        NativeTool::ArrowDoubleDashed => "arrow-double-dashed",
+        NativeTool::ArrowDotDashed => "arrow-dot-dashed",
+        NativeTool::PolyArrowEnd => "arrow-poly-end",
+        NativeTool::PolyArrowEndDashed => "arrow-poly-end-dashed",
+        NativeTool::LineDashed => "line-dashed",
+        NativeTool::LineMeasure => "line-measure",
+        NativeTool::LineMeasureDashed => "line-measure-dashed",
+        NativeTool::RectangleDashed => "rectangle-dashed",
+        NativeTool::EllipseDashed => "ellipse-dashed",
+        NativeTool::RulerMm => "ruler-mm",
+        NativeTool::RulerCm => "ruler-cm",
+        NativeTool::RulerIn => "ruler-in",
+        NativeTool::RulerMmF => "ruler-mm-fill",
+        NativeTool::RulerCmF => "ruler-cm-fill",
+        NativeTool::RulerInF => "ruler-in-fill",
+        NativeTool::ProtractorF => "protractor-fill",
+        other => other.as_str(),
+    }
+}
+
+fn parse_save_tool(name: &str) -> Option<NativeTool> {
+    let tool = match name {
+        "arrow-double" => NativeTool::ArrowDouble,
+        "arrow-dot" => NativeTool::ArrowDot,
+        "arrow-dashed" => NativeTool::ArrowDashed,
+        "arrow-double-dashed" => NativeTool::ArrowDoubleDashed,
+        "arrow-dot-dashed" => NativeTool::ArrowDotDashed,
+        "arrow-poly-end" => NativeTool::PolyArrowEnd,
+        "arrow-poly-end-dashed" => NativeTool::PolyArrowEndDashed,
+        "line-dashed" => NativeTool::LineDashed,
+        "line-measure" => NativeTool::LineMeasure,
+        "line-measure-dashed" => NativeTool::LineMeasureDashed,
+        "rectangle-dashed" => NativeTool::RectangleDashed,
+        "ellipse-dashed" => NativeTool::EllipseDashed,
+        "ruler-mm" => NativeTool::RulerMm,
+        "ruler-cm" => NativeTool::RulerCm,
+        "ruler-in" => NativeTool::RulerIn,
+        "ruler-mm-fill" => NativeTool::RulerMmF,
+        "ruler-cm-fill" => NativeTool::RulerCmF,
+        "ruler-in-fill" => NativeTool::RulerInF,
+        "protractor-fill" => NativeTool::ProtractorF,
+        _ => return parse_tool(name),
+    };
+    Some(tool)
 }
 
 /// Extra selection / hit padding for shapes that are wider than their start-end line.
@@ -55,11 +124,88 @@ fn extra_shape_bounds_padding(tool: NativeTool) -> i32 {
         RULER_THICKNESS + 4
     } else if matches!(tool, NativeTool::LineMeasure | NativeTool::LineMeasureDashed) {
         14
-    } else if matches!(tool, NativeTool::ArrowDouble | NativeTool::ArrowDot) {
+    } else if matches!(
+        tool,
+        NativeTool::ArrowDouble
+            | NativeTool::ArrowDot
+            | NativeTool::ArrowDashed
+            | NativeTool::ArrowDoubleDashed
+            | NativeTool::ArrowDotDashed
+            | NativeTool::PolyArrowEnd
+            | NativeTool::PolyArrowEndDashed
+    ) {
         18
     } else {
         0
     }
+}
+
+fn poly_end_tool(dashed: bool) -> NativeTool {
+    if dashed { NativeTool::PolyArrowEndDashed } else { NativeTool::PolyArrowEnd }
+}
+
+/// Polyline arrow: the first click sets the first node; every further click adds a segment
+/// (shown live); a click on the last node again (a double click) ends it. All segments share one
+/// group, so they select and move together; the last one carries the arrow head.
+unsafe fn poly_start(state: &mut OverlayState, point: Point) {
+    state.gesture_before = None;
+    state.poly_active = true;
+    state.ruler_armed = true;
+    state.poly_before = state.drawings.clone();
+    state.poly_group = state.next_group_id;
+    state.next_group_id = state.next_group_id.wrapping_add(1).max(1);
+    state.poly_last = point;
+    state.poly_count = 0;
+    state.active = Some(ActiveDrawing::Shape {
+        tool: poly_end_tool(state.arrow_dash),
+        start: point,
+        end: point,
+        color: state.color,
+        width: state.width.max(1),
+    });
+}
+
+unsafe fn poly_click(state: &mut OverlayState, point: Point) {
+    let dx = (point.x - state.poly_last.x) as f64;
+    let dy = (point.y - state.poly_last.y) as f64;
+    if (dx * dx + dy * dy).sqrt() < 10.0 {
+        finish_poly(state);
+        return;
+    }
+    let (color, width) = match state.active {
+        Some(ActiveDrawing::Shape { color, width, .. }) => (color, width),
+        _ => (state.color, state.width.max(1)),
+    };
+    let dashed = state.arrow_dash;
+    state.drawings.push(DrawingItem::Shape {
+        tool: if dashed { NativeTool::LineDashed } else { NativeTool::Line },
+        start: state.poly_last,
+        end: point,
+        color,
+        width,
+        rotation: 0.0,
+        group: Some(state.poly_group),
+    });
+    state.poly_last = point;
+    state.poly_count += 1;
+    state.active = Some(ActiveDrawing::Shape { tool: poly_end_tool(dashed), start: point, end: point, color, width });
+    refresh_overlay(state);
+}
+
+unsafe fn finish_poly(state: &mut OverlayState) {
+    state.poly_active = false;
+    state.ruler_armed = false;
+    state.active = None;
+    let before = std::mem::take(&mut state.poly_before);
+    if state.poly_count > 0 {
+        if let Some(DrawingItem::Shape { tool, .. }) = state.drawings.last_mut() {
+            let dashed = matches!(*tool, NativeTool::LineDashed);
+            *tool = poly_end_tool(dashed);
+        }
+        record_change(state, before);
+    }
+    state.poly_count = 0;
+    refresh_overlay(state);
 }
 
 /// Puts a new item under everything else, selects it and switches to the select tool.
@@ -188,21 +334,17 @@ unsafe fn draw_extra_shape(
 ) -> bool {
     let width = width.max(1);
     match tool {
-        NativeTool::ArrowDouble => draw_double_arrow(dc, start, end, color, width),
+        NativeTool::ArrowDouble => draw_arrow_line(dc, start, end, color, width, true, true, false, false),
+        NativeTool::ArrowDoubleDashed => draw_arrow_line(dc, start, end, color, width, true, true, false, true),
+        NativeTool::ArrowDashed | NativeTool::PolyArrowEndDashed => {
+            draw_arrow_line(dc, start, end, color, width, false, true, false, true)
+        }
+        NativeTool::PolyArrowEnd => draw_arrow_line(dc, start, end, color, width, false, true, false, false),
         NativeTool::ArrowDot => {
-            let radius = 5.0 + width as f64 * 1.2;
-            let circle: Vec<WinPoint> = (0..28)
-                .map(|index| {
-                    let angle = std::f64::consts::TAU * index as f64 / 28.0;
-                    WinPoint {
-                        x: (start.x as f64 + radius * angle.cos()).round() as i32,
-                        y: (start.y as f64 + radius * angle.sin()).round() as i32,
-                    }
-                })
-                .collect();
-            fill_polygon_aa(dc, &circle, color);
+            draw_arrow_dot(dc, start, color, width);
             draw_tapered_arrow(dc, start, end, color, width);
         }
+        NativeTool::ArrowDotDashed => draw_arrow_line(dc, start, end, color, width, false, true, true, true),
         NativeTool::LineDashed => draw_dashed_line(dc, start, end, color, width),
         NativeTool::LineMeasure | NativeTool::LineMeasureDashed => {
             if matches!(tool, NativeTool::LineMeasureDashed) {
@@ -227,16 +369,66 @@ unsafe fn draw_extra_shape(
                 }
             }
         }
-        NativeTool::RulerMm | NativeTool::RulerCm | NativeTool::RulerM | NativeTool::RulerIn | NativeTool::Ruler => {
+        NativeTool::RectangleDashed => {
+            let corners = rotated_shape_corners(start, end, rotation);
+            draw_dashed_path(dc, &corners, true, color, width);
+        }
+        NativeTool::EllipseDashed => {
+            let center = Point { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
+            let rx = (end.x - start.x).abs() as f64 / 2.0;
+            let ry = (end.y - start.y).abs() as f64 / 2.0;
+            let steps = (((rx + ry) * 0.5).max(24.0) as usize).min(240);
+            let points: Vec<Point> = (0..steps)
+                .map(|index| {
+                    let angle = std::f64::consts::TAU * index as f64 / steps as f64;
+                    rotate_point(
+                        fpoint(center.x as f64 + rx * angle.cos(), center.y as f64 + ry * angle.sin()),
+                        center,
+                        rotation,
+                    )
+                })
+                .collect();
+            draw_dashed_path(dc, &points, true, color, width);
+        }
+        NativeTool::RulerMm | NativeTool::RulerCm | NativeTool::RulerIn | NativeTool::Ruler
+        | NativeTool::RulerMmF | NativeTool::RulerCmF | NativeTool::RulerInF => {
             draw_ruler(dc, tool, start, end, color, width)
         }
-        NativeTool::Protractor => draw_protractor(dc, start, end, color, width, rotation),
+        NativeTool::Protractor => draw_protractor(dc, start, end, color, width, rotation, false),
+        NativeTool::ProtractorF => draw_protractor(dc, start, end, color, width, rotation, true),
         _ => return false,
     }
     true
 }
 
-unsafe fn draw_double_arrow(dc: HDC, start: Point, end: Point, color: COLORREF, width: i32) {
+unsafe fn draw_arrow_dot(dc: HDC, at: Point, color: COLORREF, width: i32) {
+    let radius = 5.0 + width as f64 * 1.2;
+    let circle: Vec<WinPoint> = (0..28)
+        .map(|index| {
+            let angle = std::f64::consts::TAU * index as f64 / 28.0;
+            WinPoint {
+                x: (at.x as f64 + radius * angle.cos()).round() as i32,
+                y: (at.y as f64 + radius * angle.sin()).round() as i32,
+            }
+        })
+        .collect();
+    fill_polygon_aa(dc, &circle, color);
+}
+
+/// Thin-shaft arrow: a (solid or dashed) shaft with a filled head at the end, the start, or both.
+/// The shaft stops inside each head, so it never pokes out past the tip.
+#[allow(clippy::too_many_arguments)]
+unsafe fn draw_arrow_line(
+    dc: HDC,
+    start: Point,
+    end: Point,
+    color: COLORREF,
+    width: i32,
+    head_at_start: bool,
+    head_at_end: bool,
+    dot_at_start: bool,
+    dashed: bool,
+) {
     let dx = (end.x - start.x) as f64;
     let dy = (end.y - start.y) as f64;
     let length = (dx * dx + dy * dy).sqrt();
@@ -245,10 +437,27 @@ unsafe fn draw_double_arrow(dc: HDC, start: Point, end: Point, color: COLORREF, 
     }
     let (ux, uy) = (dx / length, dy / length);
     let (nx, ny) = (-uy, ux);
-    let head_length = (16.0 + width as f64 * 1.6).min(length * 0.45);
+    let head_length = (14.0 + width as f64 * 2.6).min(length * 0.45);
     let head_half = head_length * 0.42;
-    line_aa(dc, start, end, color, width);
-    for (tip, sign) in [(end, 1.0), (start, -1.0)] {
+    let inset = head_length * 0.3;
+    let shaft_start = if head_at_start {
+        fpoint(start.x as f64 + ux * inset, start.y as f64 + uy * inset)
+    } else {
+        start
+    };
+    let shaft_end = if head_at_end { fpoint(end.x as f64 - ux * inset, end.y as f64 - uy * inset) } else { end };
+    if dashed {
+        draw_dashed_line(dc, shaft_start, shaft_end, color, width);
+    } else {
+        line_aa(dc, shaft_start, shaft_end, color, width);
+    }
+    if dot_at_start {
+        draw_arrow_dot(dc, start, color, width);
+    }
+    for (tip, sign, wanted) in [(end, 1.0, head_at_end), (start, -1.0, head_at_start)] {
+        if !wanted {
+            continue;
+        }
         let base_x = tip.x as f64 - ux * head_length * sign;
         let base_y = tip.y as f64 - uy * head_length * sign;
         let points = [
@@ -260,27 +469,49 @@ unsafe fn draw_double_arrow(dc: HDC, start: Point, end: Point, color: COLORREF, 
     }
 }
 
-unsafe fn draw_dashed_line(dc: HDC, start: Point, end: Point, color: COLORREF, width: i32) {
-    let dx = (end.x - start.x) as f64;
-    let dy = (end.y - start.y) as f64;
-    let length = (dx * dx + dy * dy).sqrt();
-    if length < 1.0 {
+/// Dashes along a path (closed paths wrap around), one continuous dash pattern.
+unsafe fn draw_dashed_path(dc: HDC, points: &[Point], closed: bool, color: COLORREF, width: i32) {
+    if points.len() < 2 {
         return;
     }
-    let (ux, uy) = (dx / length, dy / length);
     let dash = width as f64 * 3.0 + 10.0;
     let gap = width as f64 * 2.0 + 8.0;
     let pen = CreatePen(PS_SOLID, width, color);
     let old_pen = SelectObject(dc, pen);
-    let mut position = 0.0;
-    while position < length {
-        let stop = (position + dash).min(length);
-        MoveToEx(dc, (start.x as f64 + ux * position).round() as i32, (start.y as f64 + uy * position).round() as i32, None);
-        LineTo(dc, (start.x as f64 + ux * stop).round() as i32, (start.y as f64 + uy * stop).round() as i32);
-        position = stop + gap;
+    let count = if closed { points.len() } else { points.len() - 1 };
+    let mut drawing = true;
+    let mut remaining = dash;
+    for index in 0..count {
+        let a = points[index];
+        let b = points[(index + 1) % points.len()];
+        let dx = (b.x - a.x) as f64;
+        let dy = (b.y - a.y) as f64;
+        let segment = (dx * dx + dy * dy).sqrt();
+        if segment < 0.5 {
+            continue;
+        }
+        let (ux, uy) = (dx / segment, dy / segment);
+        let mut position = 0.0;
+        while position < segment {
+            let step = remaining.min(segment - position);
+            if drawing {
+                MoveToEx(dc, (a.x as f64 + ux * position).round() as i32, (a.y as f64 + uy * position).round() as i32, None);
+                LineTo(dc, (a.x as f64 + ux * (position + step)).round() as i32, (a.y as f64 + uy * (position + step)).round() as i32);
+            }
+            position += step;
+            remaining -= step;
+            if remaining <= 0.01 {
+                drawing = !drawing;
+                remaining = if drawing { dash } else { gap };
+            }
+        }
     }
     SelectObject(dc, old_pen);
     DeleteObject(pen);
+}
+
+unsafe fn draw_dashed_line(dc: HDC, start: Point, end: Point, color: COLORREF, width: i32) {
+    draw_dashed_path(dc, &[start, end], false, color, width);
 }
 
 fn label_tens(n: i32) -> String {
@@ -291,16 +522,11 @@ fn label_plain(n: i32) -> String {
     n.to_string()
 }
 
-fn label_tenths(n: i32) -> String {
-    if n % 10 == 0 { (n / 10).to_string() } else { format!("{}.{}", n / 10, n % 10) }
-}
-
 /// (pixels per tick step, ticks per half mark, ticks per labelled mark, label of the n-th labelled mark)
 fn ruler_scale(tool: NativeTool) -> (f64, i32, i32, fn(i32) -> String) {
     match tool {
-        NativeTool::RulerMm => (PX_PER_MM, 5, 10, label_tens as fn(i32) -> String),
-        NativeTool::RulerM => (PX_PER_MM * 10.0, 5, 10, label_tenths as fn(i32) -> String),
-        NativeTool::RulerIn => (PX_PER_INCH / 8.0, 4, 8, label_plain as fn(i32) -> String),
+        NativeTool::RulerMm | NativeTool::RulerMmF => (PX_PER_MM, 5, 10, label_tens as fn(i32) -> String),
+        NativeTool::RulerIn | NativeTool::RulerInF => (PX_PER_INCH / 8.0, 4, 8, label_plain as fn(i32) -> String),
         _ => (PX_PER_MM, 5, 10, label_plain as fn(i32) -> String),
     }
 }
@@ -322,8 +548,12 @@ unsafe fn draw_ruler(dc: HDC, tool: NativeTool, start: Point, end: Point, color:
         fpoint(x, y)
     };
 
-    // Body outline.
+    // Body (opaque white background when the tool is a filled one) and outline.
     let corners = [corner(0.0, 0.0), corner(length, 0.0), corner(length, thickness), corner(0.0, thickness)];
+    if ruler_has_fill(tool) {
+        let body = corners.map(|point| WinPoint { x: point.x, y: point.y });
+        fill_polygon_aa(dc, &body, COLORREF(0x00ff_ffff));
+    }
     for index in 0..4 {
         line_aa(dc, corners[index], corners[(index + 1) % 4], color, line_width);
     }
@@ -370,7 +600,7 @@ unsafe fn draw_ruler(dc: HDC, tool: NativeTool, start: Point, end: Point, color:
     }
 }
 
-unsafe fn draw_protractor(dc: HDC, start: Point, end: Point, color: COLORREF, width: i32, rotation: f64) {
+unsafe fn draw_protractor(dc: HDC, start: Point, end: Point, color: COLORREF, width: i32, rotation: f64, fill: bool) {
     let left = start.x.min(end.x) as f64;
     let right = start.x.max(end.x) as f64;
     let top = start.y.min(end.y) as f64;
@@ -391,6 +621,19 @@ unsafe fn draw_protractor(dc: HDC, start: Point, end: Point, color: COLORREF, wi
         )
     };
     let line_width = width.min(3).max(1);
+
+    if fill {
+        let mut disc: Vec<WinPoint> = (0..=180)
+            .map(|degrees| {
+                let point = place(degrees as f64, radius);
+                WinPoint { x: point.x, y: point.y }
+            })
+            .collect();
+        for end_point in [place(180.0, radius), place(0.0, radius)] {
+            disc.push(WinPoint { x: end_point.x, y: end_point.y });
+        }
+        fill_polygon_aa(dc, &disc, COLORREF(0x00ff_ffff));
+    }
 
     // Outline: the arc and the baseline (a little longer than the arc, like a real protractor).
     let pen = CreatePen(PS_SOLID, line_width, color);

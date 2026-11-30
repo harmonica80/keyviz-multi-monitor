@@ -277,6 +277,12 @@ export default function ScreenDrawing() {
   const setLineDash = useDrawingToolbar((state) => state.setLineDash);
   const rulerUnit = useDrawingToolbar((state) => state.rulerUnit);
   const setRulerUnit = useDrawingToolbar((state) => state.setRulerUnit);
+  const arrowDash = useDrawingToolbar((state) => state.arrowDash);
+  const setArrowDash = useDrawingToolbar((state) => state.setArrowDash);
+  const shapeDash = useDrawingToolbar((state) => state.shapeDash);
+  const setShapeDash = useDrawingToolbar((state) => state.setShapeDash);
+  const rulerBg = useDrawingToolbar((state) => state.rulerBg);
+  const setRulerBg = useDrawingToolbar((state) => state.setRulerBg);
   const textOutline = useDrawingToolbar((state) => state.textOutline);
   const setTextOutline = useDrawingToolbar((state) => state.setTextOutline);
   const hoverEdit = useDrawingToolbar((state) => state.hoverEdit);
@@ -516,11 +522,14 @@ export default function ScreenDrawing() {
   useEffect(() => {
     if (!isToolbar) return;
     void invoke("drawing_set_extra_styles", {
-      arrow: arrowStyle === "double" ? 1 : arrowStyle === "dot" ? 2 : 0,
+      arrow: arrowStyle === "double" ? 1 : arrowStyle === "dot" ? 2 : arrowStyle === "poly" ? 3 : 0,
+      arrowDash: arrowDash === "dashed" ? 1 : 0,
       line: (lineKind === "measure" ? 1 : 0) + (lineDash === "dashed" ? 2 : 0),
-      ruler: rulerUnit === "mm" ? 0 : rulerUnit === "m" ? 2 : rulerUnit === "in" ? 3 : 1,
+      ruler: rulerUnit === "mm" ? 0 : rulerUnit === "in" ? 2 : 1,
+      shapeDash: shapeDash === "dashed" ? 1 : 0,
+      rulerFill: rulerBg === "opaque" ? 1 : 0,
     }).catch(console.error);
-  }, [isToolbar, arrowStyle, lineKind, lineDash, rulerUnit]);
+  }, [isToolbar, arrowStyle, arrowDash, lineKind, lineDash, rulerUnit, shapeDash, rulerBg]);
 
   /** Dragging ends: near the top/bottom edge of a screen the toolbar becomes horizontal. */
   const handleToolbarDrag = useCallback(async () => {
@@ -1045,6 +1054,12 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       onLineDash={setLineDash}
       rulerUnit={rulerUnit}
       onRulerUnit={setRulerUnit}
+      arrowDash={arrowDash}
+      onArrowDash={setArrowDash}
+      shapeDash={shapeDash}
+      onShapeDash={setShapeDash}
+      rulerBg={rulerBg}
+      onRulerBg={setRulerBg}
       textOutline={textOutline}
       onTextOutline={setTextOutline}
       onToggleMore={() => void toggleMore()}

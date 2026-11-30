@@ -9,6 +9,18 @@ pub fn snip_date() -> String {
     today_stamp()
 }
 
+/// Bounding rectangle of every monitor the overlay covers.
+fn all_surfaces_rect(state: &OverlayState) -> Option<RECT> {
+    let mut surfaces = state.surfaces.iter().map(|surface| surface.bounds);
+    let first = surfaces.next()?;
+    Some(surfaces.fold(first, |all, bounds| RECT {
+        left: all.left.min(bounds.left),
+        top: all.top.min(bounds.top),
+        right: all.right.max(bounds.right),
+        bottom: all.bottom.max(bounds.bottom),
+    }))
+}
+
 unsafe fn snip_capture(state: &mut OverlayState) -> Result<(i32, i32, u32, u32), String> {
     if !state.visible {
         return Err("Open the drawing mode before taking a screenshot".into());
@@ -18,7 +30,13 @@ unsafe fn snip_capture(state: &mut OverlayState) -> Result<(i32, i32, u32, u32),
     }
     commit_text_editor(state);
     finish_gesture_history(state);
-    let rect = toolbar_monitor(state).ok_or("No drawing surface is available")?;
+    // Every monitor is part of the screenshot area (the selection window spans all of them);
+    // an opened JSON stays on its own single screen.
+    let rect = match &state.background {
+        Some(_) => toolbar_monitor(state),
+        None => all_surfaces_rect(state),
+    }
+    .ok_or("No drawing surface is available")?;
     let width = (rect.right - rect.left).max(1);
     let height = (rect.bottom - rect.top).max(1);
 
@@ -58,6 +76,6 @@ unsafe fn snip_capture(state: &mut OverlayState) -> Result<(i32, i32, u32, u32),
         items,
         dir: None,
     });
-    record_event(format!("Screenshot started on monitor ({},{},{},{})", rect.left, rect.top, rect.right, rect.bottom));
+    record_event(format!("Screenshot started on area ({},{},{},{})", rect.left, rect.top, rect.right, rect.bottom));
     Ok((rect.left, rect.top, width as u32, height as u32))
 }

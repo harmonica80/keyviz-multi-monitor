@@ -44,17 +44,20 @@ export type NumberLabel = "digits" | "letters" | "roman";
 export const normalizeNumberLabel = (value: unknown): NumberLabel =>
   value === "letters" || value === "roman" ? value : "digits";
 /** Arrow tool options: single (tapered), double headed, or a dot at the start. */
-export type ArrowStyle = "single" | "double" | "dot";
+export type ArrowStyle = "single" | "double" | "dot" | "poly";
 export const normalizeArrowStyle = (value: unknown): ArrowStyle =>
-  value === "double" || value === "dot" ? value : "single";
+  value === "double" || value === "dot" || value === "poly" ? value : "single";
 /** Line tool options: a plain line or a measuring line (end ticks); solid or dashed. */
 export type LineKind = "straight" | "measure";
 export const normalizeLineKind = (value: unknown): LineKind => (value === "measure" ? "measure" : "straight");
 export type LineDash = "solid" | "dashed";
 export const normalizeLineDash = (value: unknown): LineDash => (value === "dashed" ? "dashed" : "solid");
 /** Ruler units: millimetre, centimetre, metre, inch. */
-export type RulerUnit = "mm" | "cm" | "m" | "in";
-export const RULER_UNITS: RulerUnit[] = ["mm", "cm", "m", "in"];
+export type RulerUnit = "mm" | "cm" | "in";
+export const RULER_UNITS: RulerUnit[] = ["mm", "cm", "in"];
+/** Background of the ruler and protractor: see-through, or opaque white. */
+export type RulerBg = "transparent" | "opaque";
+export const normalizeRulerBg = (value: unknown): RulerBg => (value === "transparent" ? "transparent" : "opaque");
 export const normalizeRulerUnit = (value: unknown): RulerUnit =>
   RULER_UNITS.includes(value as RulerUnit) ? (value as RulerUnit) : "cm";
 // Keep the persisted field and native command name compatible with older builds.
@@ -99,6 +102,12 @@ interface DrawingToolbarState {
   setLineDash: (dash: LineDash) => void;
   rulerUnit: RulerUnit;
   setRulerUnit: (unit: RulerUnit) => void;
+  arrowDash: LineDash;
+  setArrowDash: (dash: LineDash) => void;
+  shapeDash: LineDash;
+  setShapeDash: (dash: LineDash) => void;
+  rulerBg: RulerBg;
+  setRulerBg: (bg: RulerBg) => void;
   textOutline: TextOutline;
 }
 
@@ -203,6 +212,12 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
     setLineDash: (dash) => set({ lineDash: normalizeLineDash(dash) }),
     rulerUnit: "cm",
     setRulerUnit: (unit) => set({ rulerUnit: normalizeRulerUnit(unit) }),
+    arrowDash: "solid",
+    setArrowDash: (dash) => set({ arrowDash: normalizeLineDash(dash) }),
+    shapeDash: "solid",
+    setShapeDash: (dash) => set({ shapeDash: normalizeLineDash(dash) }),
+    rulerBg: "opaque",
+    setRulerBg: (bg) => set({ rulerBg: normalizeRulerBg(bg) }),
     textOutline: { ...DEFAULT_TEXT_OUTLINE },
     setTextOutline: (outline) => set({ textOutline: normalizeTextOutline(outline) }),
     setNumberStyle: (style) => set({ numberStyle: normalizeNumberStyle(style) }),
@@ -253,6 +268,9 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           lineKind: normalizeLineKind(state.lineKind),
           lineDash: normalizeLineDash(state.lineDash),
           rulerUnit: normalizeRulerUnit(state.rulerUnit),
+          arrowDash: normalizeLineDash(state.arrowDash),
+          shapeDash: normalizeLineDash(state.shapeDash),
+          rulerBg: normalizeRulerBg(state.rulerBg),
           // Before v14 the outline colour defaulted to white; the default is black now.
           textOutline: version < 14
             ? { ...normalizeTextOutline(state.textOutline), color: DEFAULT_TEXT_OUTLINE.color }
@@ -281,6 +299,9 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           lineKind: normalizeLineKind(state.lineKind),
           lineDash: normalizeLineDash(state.lineDash),
           rulerUnit: normalizeRulerUnit(state.rulerUnit),
+          arrowDash: normalizeLineDash(state.arrowDash),
+          shapeDash: normalizeLineDash(state.shapeDash),
+          rulerBg: normalizeRulerBg(state.rulerBg),
           textOutline: normalizeTextOutline(state.textOutline),
         };
       },

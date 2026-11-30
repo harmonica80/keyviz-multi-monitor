@@ -5,7 +5,7 @@ import type { useOverlayProbe } from "@/lib/overlay-probe";
 import type { DrawingToolbarItem, RadialStyle } from "@/stores/drawing_toolbar";
 import { DEFAULT_TOOLBAR_COLORS } from "@/lib/radial-colors";
 import { visibleUnitCount } from "@/lib/toolbar-layout";
-import type { ArrowStyle, LineDash, LineKind, NumberLabel, NumberStyle, RulerUnit, TextOutline } from "@/stores/drawing_toolbar";
+import type { ArrowStyle, LineDash, LineKind, NumberLabel, NumberStyle, RulerBg, RulerUnit, TextOutline } from "@/stores/drawing_toolbar";
 import { Check, EyeOff, FileJson, FolderOpen, GripHorizontal, Group, ImageDown, Keyboard, KeyboardOff, MoreHorizontal, Redo2, Undo2, RefreshCw, Settings, Trash2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
@@ -50,6 +50,12 @@ interface DrawingToolbarViewProps {
   onLineDash?: (dash: LineDash) => void;
   rulerUnit?: RulerUnit;
   onRulerUnit?: (unit: RulerUnit) => void;
+  arrowDash?: LineDash;
+  onArrowDash?: (dash: LineDash) => void;
+  shapeDash?: LineDash;
+  onShapeDash?: (dash: LineDash) => void;
+  rulerBg?: RulerBg;
+  onRulerBg?: (bg: RulerBg) => void;
   /** Text outline option, shown while the text tool is active. */
   textOutline?: TextOutline;
   onTextOutline?: (outline: TextOutline) => void;
@@ -134,6 +140,7 @@ export function DrawingToolbarView({
   toolbarRef, shellRef, orientation = "vertical", iconScale = 1, maxMain = 0,
   morePanel = { open: false, side: "right" }, onToggleMore, numberStyle = "circle", onNumberStyle, numberLabel = "digits", onNumberLabel,
   arrowStyle = "single", onArrowStyle, lineKind = "straight", onLineKind, lineDash = "solid", onLineDash, rulerUnit = "cm", onRulerUnit,
+  arrowDash = "solid", onArrowDash, shapeDash = "solid", onShapeDash, rulerBg = "opaque", onRulerBg,
   textOutline = { enabled: false, color: "#000000" }, onTextOutline, onOverflowChange,
   toolbarItems, radialStyle, colors = DRAWING_TOOLBAR_COLORS, preview = false,
   tool = "pen", color = DRAWING_TOOLBAR_COLORS[0], width = 5,
@@ -280,20 +287,51 @@ export function DrawingToolbarView({
       ),
     });
   }
+  const dashOptions = (solidTitle: string, dashedTitle: string) => [
+    { value: "solid", title: solidTitle, icon: <path d="M3 10 H17" /> },
+    { value: "dashed", title: dashedTitle, icon: <path d="M2.5 10 H6 M8.3 10 H11.7 M14 10 H17.5" /> },
+  ];
   if (tool === "arrow") {
     units.push({
       key: "arrow-style",
       node: (
         <OptionGrid
           label={t("Arrow style")}
-          columns={1}
+          columns={2}
           value={arrowStyle}
           onChange={(value) => onArrowStyle?.(value as ArrowStyle)}
           options={[
             { value: "single", title: t("Single arrow"), icon: <path d="M3 17 L13.5 6.5 M17 3 L16 11 L9 4 Z" /> },
             { value: "double", title: t("Double arrow"), icon: <path d="M5.5 14.5 L14.5 5.5 M3 17 L4 10 L10 16 Z M17 3 L16 10 L10 4 Z" /> },
             { value: "dot", title: t("Dot arrow"), icon: <path d="M5 15 L13.5 6.5 M17 3 L16 11 L9 4 Z M5 15 m-2.4 0 a2.4 2.4 0 1 0 4.8 0 a2.4 2.4 0 1 0 -4.8 0" /> },
+            { value: "poly", title: t("Polyline arrow"), icon: <><path d="M3 16 L7 9 L12 13 L15 8" fill="none" /><path d="M18 3 L17.5 10 L11.5 5.5 Z" transform="rotate(8 16 6)" /></> },
           ]}
+        />
+      ),
+    });
+    units.push({
+      key: "arrow-dash",
+      node: (
+        <OptionGrid
+          label={t("Line style")}
+          columns={2}
+          value={arrowDash}
+          onChange={(value) => onArrowDash?.(value as LineDash)}
+          options={dashOptions(t("Solid line"), t("Dashed line"))}
+        />
+      ),
+    });
+  }
+  if (tool === "rectangle" || tool === "ellipse") {
+    units.push({
+      key: "shape-dash",
+      node: (
+        <OptionGrid
+          label={t("Line style")}
+          columns={2}
+          value={shapeDash}
+          onChange={(value) => onShapeDash?.(value as LineDash)}
+          options={dashOptions(t("Solid line"), t("Dashed line"))}
         />
       ),
     });
@@ -308,8 +346,8 @@ export function DrawingToolbarView({
           value={lineKind}
           onChange={(value) => onLineKind?.(value as LineKind)}
           options={[
-            { value: "straight", title: t("Straight line"), icon: <path d="M3 10 H17" /> },
-            { value: "measure", title: t("Measuring line"), icon: <path d="M3 10 H17 M3.5 5 V15 M16.5 5 V15" /> },
+            { value: "straight", title: t("Straight line"), icon: <path d="M4 16 L16 4" /> },
+            { value: "measure", title: t("Measuring line"), icon: <path d="M4 16 L16 4 M2.5 13.5 L6.5 17.5 M13.5 2.5 L17.5 6.5" /> },
           ]}
         />
       ),
@@ -322,10 +360,7 @@ export function DrawingToolbarView({
           columns={2}
           value={lineDash}
           onChange={(value) => onLineDash?.(value as LineDash)}
-          options={[
-            { value: "solid", title: t("Solid line"), icon: <path d="M3 10 H17" /> },
-            { value: "dashed", title: t("Dashed line"), icon: <path d="M2.5 10 H6 M8.3 10 H11.7 M14 10 H17.5" /> },
-          ]}
+          options={dashOptions(t("Solid line"), t("Dashed line"))}
         />
       ),
     });
@@ -336,14 +371,30 @@ export function DrawingToolbarView({
       node: (
         <OptionGrid
           label={t("Ruler unit")}
-          columns={2}
+          columns={3}
           value={rulerUnit}
           onChange={(value) => onRulerUnit?.(value as RulerUnit)}
           options={[
             { value: "mm", title: t("Millimetre"), text: "mm" },
             { value: "cm", title: t("Centimetre"), text: "cm" },
-            { value: "m", title: t("Metre"), text: "m" },
             { value: "in", title: t("Inch"), text: "in" },
+          ]}
+        />
+      ),
+    });
+  }
+  if (tool === "ruler" || tool === "protractor") {
+    units.push({
+      key: "ruler-bg",
+      node: (
+        <OptionGrid
+          label={t("Background")}
+          columns={2}
+          value={rulerBg}
+          onChange={(value) => onRulerBg?.(value as RulerBg)}
+          options={[
+            { value: "transparent", title: t("Transparent background"), icon: <rect x="4" y="4" width="12" height="12" rx="1" fill="none" strokeDasharray="2.5 2" /> },
+            { value: "opaque", title: t("Opaque white background"), icon: <rect x="4" y="4" width="12" height="12" rx="1" fill="currentColor" fillOpacity="0.35" /> },
           ]}
         />
       ),

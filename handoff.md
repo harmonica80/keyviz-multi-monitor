@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -252,3 +252,16 @@
 - 前端：`drawing-tools.tsx` 新增 `ruler`（lucide Ruler）、`protractor`（自製圖示）；store 新增 `arrowStyle/lineKind/lineDash/rulerUnit`（merge/migrate 皆有 normalize，不需升 version）；`drawing-toolbar-view.tsx` 新增 `OptionGrid` 元件（箭頭 3 選 1 直列、線條兩組 2 欄、尺規單位 2×2）；`screen-drawing.tsx` 以 effect 呼叫 `drawing_set_extra_styles`；i18n 新增對應中文。
 - 已知限制／假設：公𨤳＝公釐；實際尺寸以 96 dpi 為準（未讀取螢幕實際 DPI／縮放）；公尺尺在螢幕上很長（1 m ≈ 3780px）；尺規第二次點擊前的游標仍是十字游標，尺以預覽跟隨。
 - Windows 專用程式碼無法在 Linux 編譯，需看 CI；新增單元測試 `ruler_units_and_extra_tools_map_to_their_names`。
+
+## v1.0.56（測試版）：箭頭／形狀樣式、尺規背景、截圖多螢幕與 B 鍵
+
+- 雙向箭頭修正：新的 `draw_arrow_line`（drawing_extras.rs）讓細桿在箭頭內 30% 處停止，不再超出尖端；箭頭頭部大小改為 `14 + 2.6*width`。
+- 新增 `NativeTool` 變體（兩份 enum 都要加）：`ArrowDashed`、`ArrowDoubleDashed`、`ArrowDotDashed`、`PolyArrowEnd`、`PolyArrowEndDashed`、`RectangleDashed`、`EllipseDashed`、`RulerMmF/CmF/InF`（不透明白底）、`ProtractorF`；移除 `RulerM`（公尺）。矩形類清單（旋轉框、命中測試、邊界）都已補上 Dashed 與 `ProtractorF`。
+- 存檔名稱：`as_str` 仍把樣式變體映射回基本工具（偏好設定用），JSON 存檔改用 `save_tool_name`／`parse_save_tool`（如 `arrow-dot-dashed`、`ruler-cm-fill`），舊檔仍可讀。
+- `drawing_set_extra_styles(arrow, arrowDash, line, ruler, shapeDash, rulerFill)`：arrow 0 單邊/1 雙邊/2 圓點/3 折線；ruler 0 mm/1 cm/2 inch；其餘 0/1。
+- 折線箭頭：`poly_start`／`poly_click`／`finish_poly`。每次點擊加一段 `Line`（或 `LineDashed`）並共用 group，連點兩下（點在最後一個節點 10px 內）結束，最後一段改成 `PolyArrowEnd(Dashed)`（細桿＋箭頭）。重用 `ruler_armed` 讓滑鼠移動預覽，整段只記一筆復原；切換工具或隱藏時自動結束。
+- 尺規／量角器背景：透明（空心）或不透明白色（`fill_polygon_aa` 白色）；預設不透明。前端 `rulerBg`。尺規單位只剩 mm／cm／in（舊設定的 m 會被正規化為 cm）。
+- 前端：箭頭 4 種兩個一行＋實線/虛線；矩形、圓形實線/虛線；線條種類改斜線圖示、樣式維持橫線圖示；尺規單位三選一＋背景選項；量角器背景選項。store 新增 `arrowDash`、`shapeDash`、`rulerBg`。
+- 截圖：`snip_capture` 現在以所有螢幕的外接矩形（`all_surfaces_rect`）為範圍，選取視窗跨所有螢幕（開啟 JSON 背景時仍只用單一螢幕）。選取視窗按 B 套用上一次範圍（`localStorage` 的 `keyviz-snip-last-region`，影像像素，依目前版面夾限）。
+- 截圖後 Windows 工作列無法點按：未能在本機重現，推測是全螢幕 topmost 視窗讓工作列被降層。`snip::close_selection` 在關閉後呼叫 `restore_taskbar`（對 `Shell_TrayWnd` 與 `Shell_SecondaryTrayWnd` 重新 `SetWindowPos(HWND_TOPMOST)`）。需使用者實測確認。
+- Windows 專用程式碼無法在 Linux 編譯，需看 CI；測試 `ruler_units_and_extra_tools_map_to_their_names` 已更新。

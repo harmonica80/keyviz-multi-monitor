@@ -205,7 +205,17 @@ mod platform {
         Ruler,
         RulerMm,
         RulerCm,
-        RulerM,
+        RulerMmF,
+        RulerCmF,
+        RulerInF,
+        ProtractorF,
+        ArrowDashed,
+        ArrowDoubleDashed,
+        ArrowDotDashed,
+        PolyArrowEnd,
+        PolyArrowEndDashed,
+        RectangleDashed,
+        EllipseDashed,
         RulerIn,
         Protractor,
     }
@@ -226,10 +236,13 @@ mod platform {
                 Self::CheckMark => "check-mark",
                 Self::CrossMark => "cross-mark",
                 Self::Mosaic => "mosaic",
-                Self::ArrowDouble | Self::ArrowDot => "arrow",
+                Self::ArrowDouble | Self::ArrowDot | Self::ArrowDashed | Self::ArrowDoubleDashed | Self::ArrowDotDashed
+                | Self::PolyArrowEnd | Self::PolyArrowEndDashed => "arrow",
+                Self::RectangleDashed => "rectangle",
+                Self::EllipseDashed => "ellipse",
                 Self::LineDashed | Self::LineMeasure | Self::LineMeasureDashed => "line",
-                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerM | Self::RulerIn => "ruler",
-                Self::Protractor => "protractor",
+                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerIn | Self::RulerMmF | Self::RulerCmF | Self::RulerInF => "ruler",
+                Self::Protractor | Self::ProtractorF => "protractor",
             }
         }
     }
@@ -303,7 +316,7 @@ mod platform {
         SetColor(String),
         SetWidth(i32),
         SetNumberStyle(bool, u8),
-        SetExtraStyles(u8, u8, u8),
+        SetExtraStyles(u8, u8, u8, u8, u8, u8),
         SetTextOutline(Option<String>),
         Clear,
         Undo,
@@ -524,6 +537,14 @@ mod platform {
         line_style: u8,
         ruler_unit: u8,
         ruler_armed: bool,
+        arrow_dash: bool,
+        shape_dash: bool,
+        ruler_fill: bool,
+        poly_active: bool,
+        poly_group: u64,
+        poly_last: Point,
+        poly_count: usize,
+        poly_before: Vec<DrawingItem>,
         text_outline: Option<COLORREF>,
         cursor: HCURSOR,
         cursor_owned: bool,
@@ -904,11 +925,11 @@ mod platform {
             let _ = sender.send(DrawingCommand::SetNumberStyle(rounded, label));
         }
 
-        pub fn set_extra_styles(&self, arrow: u8, line: u8, ruler: u8) {
+        pub fn set_extra_styles(&self, arrow: u8, arrow_dash: u8, line: u8, ruler: u8, shape_dash: u8, ruler_fill: u8) {
             let Some(sender) = &self.sender else {
                 return;
             };
-            let _ = sender.send(DrawingCommand::SetExtraStyles(arrow, line, ruler));
+            let _ = sender.send(DrawingCommand::SetExtraStyles(arrow, arrow_dash, line, ruler, shape_dash, ruler_fill));
         }
 
         pub fn clear(&self) {
@@ -1174,6 +1195,14 @@ mod platform {
                     line_style: 0,
                     ruler_unit: 1,
                     ruler_armed: false,
+                    arrow_dash: false,
+                    shape_dash: false,
+                    ruler_fill: true,
+                    poly_active: false,
+                    poly_group: 0,
+                    poly_last: Point { x: 0, y: 0 },
+                    poly_count: 0,
+                    poly_before: Vec::new(),
                     text_outline: None,
                     cursor,
                     cursor_owned,
@@ -1736,6 +1765,7 @@ mod platform {
             DrawingCommand::Hide => {
                 state.input_epoch = state.input_epoch.wrapping_add(1);
                 state.hover_edit_active = false;
+                if state.poly_active { finish_poly(state); }
                 state.ruler_armed = false;
                 cancel_text_editor(state);
                 state.history = DrawingHistory::default();
@@ -1765,6 +1795,7 @@ mod platform {
                 commit_text_editor(state);
                 finish_gesture_history(state);
                 remember_tool_width(state);
+                if state.poly_active { finish_poly(state); }
                 state.active = None;
                 state.ruler_armed = false;
                 ReleaseCapture();
@@ -1831,13 +1862,16 @@ mod platform {
                 }
                 refresh_overlay(state);
             }
-            DrawingCommand::SetExtraStyles(arrow, line, ruler) => {
-                state.arrow_style = arrow.min(2);
+            DrawingCommand::SetExtraStyles(arrow, arrow_dash, line, ruler, shape_dash, ruler_fill) => {
+                state.arrow_style = arrow.min(3);
+                state.arrow_dash = arrow_dash != 0;
                 state.line_style = line.min(3);
-                state.ruler_unit = ruler.min(3);
-                if state.ruler_armed {
-                    // The armed ruler follows the unit that was just picked.
-                    let unit = ruler_tool_for_unit(state.ruler_unit);
+                state.ruler_unit = ruler.min(2);
+                state.shape_dash = shape_dash != 0;
+                state.ruler_fill = ruler_fill != 0;
+                if state.ruler_armed && !state.poly_active {
+                    // The armed ruler follows the unit / background that was just picked.
+                    let unit = ruler_tool_for_unit(state.ruler_unit, state.ruler_fill);
                     if let Some(ActiveDrawing::Shape { tool, .. }) = state.active.as_mut() { *tool = unit; }
                 }
                 refresh_overlay(state);
@@ -2349,7 +2383,11 @@ mod platform {
         }
 
         if state.ruler_armed {
-            ruler_second_click(state, point);
+            if state.poly_active {
+                poly_click(state, point);
+            } else {
+                ruler_second_click(state, point);
+            }
             return;
         }
         commit_text_editor(state);
@@ -2393,12 +2431,15 @@ mod platform {
                 state.ruler_armed = true;
                 state.gesture_before = None;
                 state.active = Some(ActiveDrawing::Shape {
-                    tool: ruler_tool_for_unit(state.ruler_unit),
+                    tool: ruler_tool_for_unit(state.ruler_unit, state.ruler_fill),
                     start: point,
                     end: point,
                     color: state.color,
                     width: state.width.max(1),
                 });
+            }
+            NativeTool::Arrow if state.arrow_style == 3 => {
+                poly_start(state, point);
             }
             NativeTool::Protractor => {
                 state.gesture_before = None;
@@ -3524,6 +3565,9 @@ mod platform {
                     tool,
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
+                        | NativeTool::RectangleDashed
+                        | NativeTool::EllipseDashed
+                        | NativeTool::ProtractorF
                         | NativeTool::Mosaic
                         | NativeTool::Protractor
                         | NativeTool::CheckMark
@@ -3550,6 +3594,9 @@ mod platform {
                 tool,
                 NativeTool::Rectangle
                     | NativeTool::Ellipse
+                    | NativeTool::RectangleDashed
+                    | NativeTool::EllipseDashed
+                    | NativeTool::ProtractorF
                     | NativeTool::Mosaic
                     | NativeTool::Protractor
                     | NativeTool::CheckMark
@@ -3580,7 +3627,7 @@ mod platform {
             DrawingItem::Stroke { width, .. } => (*width).max(1) as f64 + 5.0,
             DrawingItem::Shape { tool, width, .. } => {
                 let padding = (*width).max(1) as f64 + 5.0;
-                if matches!(tool, NativeTool::Arrow | NativeTool::ArrowDouble | NativeTool::ArrowDot) {
+                if matches!(tool, NativeTool::Arrow | NativeTool::ArrowDouble | NativeTool::ArrowDot | NativeTool::ArrowDashed | NativeTool::ArrowDoubleDashed | NativeTool::ArrowDotDashed | NativeTool::PolyArrowEnd | NativeTool::PolyArrowEndDashed) {
                     padding.max(22.0)
                 } else if is_ruler_tool(*tool) {
                     padding.max(RULER_THICKNESS as f64 + 6.0)
@@ -3879,6 +3926,9 @@ mod platform {
                     tool,
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
+                        | NativeTool::RectangleDashed
+                        | NativeTool::EllipseDashed
+                        | NativeTool::ProtractorF
                         | NativeTool::Mosaic
                         | NativeTool::Protractor
                         | NativeTool::CheckMark
@@ -3979,6 +4029,9 @@ mod platform {
                     tool,
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
+                        | NativeTool::RectangleDashed
+                        | NativeTool::EllipseDashed
+                        | NativeTool::ProtractorF
                         | NativeTool::Mosaic
                         | NativeTool::Protractor
                         | NativeTool::CheckMark
@@ -4031,10 +4084,10 @@ mod platform {
             return stroke_hit_test(points, *width, point);
         }
         if let DrawingItem::Shape { tool, start, end, width, rotation, .. } = drawing {
-            if matches!(tool, NativeTool::Rectangle | NativeTool::Ellipse) {
+            if matches!(tool, NativeTool::Rectangle | NativeTool::Ellipse | NativeTool::RectangleDashed | NativeTool::EllipseDashed) {
                 let center = Point { x: (start.x + end.x) / 2, y: (start.y + end.y) / 2 };
                 let (x, y) = point_to_selection_local(point, center, *rotation);
-                return outline_hit_test(*tool == NativeTool::Ellipse, x, y,
+                return outline_hit_test(matches!(tool, NativeTool::Ellipse | NativeTool::EllipseDashed), x, y,
                     (end.x - start.x).abs() as f64 / 2.0,
                     (end.y - start.y).abs() as f64 / 2.0,
                     (*width).max(1) as f64 / 2.0 + 4.0);
@@ -4163,6 +4216,9 @@ mod platform {
                     tool,
                     NativeTool::Rectangle
                         | NativeTool::Ellipse
+                        | NativeTool::RectangleDashed
+                        | NativeTool::EllipseDashed
+                        | NativeTool::ProtractorF
                         | NativeTool::Mosaic
                         | NativeTool::Protractor
                         | NativeTool::CheckMark
@@ -6133,19 +6189,20 @@ mod platform {
 
         #[test]
         fn ruler_units_and_extra_tools_map_to_their_names() {
-            assert_eq!(ruler_tool_for_unit(0), NativeTool::RulerMm);
-            assert_eq!(ruler_tool_for_unit(1), NativeTool::RulerCm);
-            assert_eq!(ruler_tool_for_unit(2), NativeTool::RulerM);
-            assert_eq!(ruler_tool_for_unit(3), NativeTool::RulerIn);
-            assert!(is_ruler_tool(NativeTool::RulerIn) && !is_ruler_tool(NativeTool::Line));
+            assert_eq!(ruler_tool_for_unit(0, false), NativeTool::RulerMm);
+            assert_eq!(ruler_tool_for_unit(1, false), NativeTool::RulerCm);
+            assert_eq!(ruler_tool_for_unit(2, false), NativeTool::RulerIn);
+            assert_eq!(ruler_tool_for_unit(1, true), NativeTool::RulerCmF);
+            assert!(ruler_tool_for_unit(0, true) != NativeTool::RulerMm);
+            assert_eq!(parse_save_tool(save_tool_name(NativeTool::ArrowDotDashed)), Some(NativeTool::ArrowDotDashed));
+            assert_eq!(parse_save_tool(save_tool_name(NativeTool::RulerInF)), Some(NativeTool::RulerInF));
+            assert_eq!(parse_save_tool("rectangle"), Some(NativeTool::Rectangle));
+            assert!(is_ruler_tool(NativeTool::RulerInF) && !is_ruler_tool(NativeTool::Line));
             assert_eq!(NativeTool::ArrowDot.as_str(), "arrow");
             assert_eq!(NativeTool::LineMeasureDashed.as_str(), "line");
             assert_eq!(NativeTool::RulerCm.as_str(), "ruler");
             assert_eq!(parse_tool("protractor"), Some(NativeTool::Protractor));
             assert_eq!(parse_tool("ruler"), Some(NativeTool::Ruler));
-            assert_eq!(label_tenths(3), "0.3");
-            assert_eq!(label_tenths(10), "1");
-            assert_eq!(label_tenths(15), "1.5");
             assert_eq!(label_tens(2), "20");
         }
 
@@ -6415,7 +6472,17 @@ mod platform_stub {
         Ruler,
         RulerMm,
         RulerCm,
-        RulerM,
+        RulerMmF,
+        RulerCmF,
+        RulerInF,
+        ProtractorF,
+        ArrowDashed,
+        ArrowDoubleDashed,
+        ArrowDotDashed,
+        PolyArrowEnd,
+        PolyArrowEndDashed,
+        RectangleDashed,
+        EllipseDashed,
         RulerIn,
         Protractor,
     }
@@ -6436,10 +6503,13 @@ mod platform_stub {
                 Self::CheckMark => "check-mark",
                 Self::CrossMark => "cross-mark",
                 Self::Mosaic => "mosaic",
-                Self::ArrowDouble | Self::ArrowDot => "arrow",
+                Self::ArrowDouble | Self::ArrowDot | Self::ArrowDashed | Self::ArrowDoubleDashed | Self::ArrowDotDashed
+                | Self::PolyArrowEnd | Self::PolyArrowEndDashed => "arrow",
+                Self::RectangleDashed => "rectangle",
+                Self::EllipseDashed => "ellipse",
                 Self::LineDashed | Self::LineMeasure | Self::LineMeasureDashed => "line",
-                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerM | Self::RulerIn => "ruler",
-                Self::Protractor => "protractor",
+                Self::Ruler | Self::RulerMm | Self::RulerCm | Self::RulerIn | Self::RulerMmF | Self::RulerCmF | Self::RulerInF => "ruler",
+                Self::Protractor | Self::ProtractorF => "protractor",
             }
         }
     }
@@ -6498,7 +6568,7 @@ mod platform_stub {
         pub fn set_color(&self, _color: &str) {}
         pub fn set_width(&self, _width: i32) {}
         pub fn set_number_rounded(&self, _rounded: bool, _label: u8) {}
-        pub fn set_extra_styles(&self, _arrow: u8, _line: u8, _ruler: u8) {}
+        pub fn set_extra_styles(&self, _arrow: u8, _arrow_dash: u8, _line: u8, _ruler: u8, _shape_dash: u8, _ruler_fill: u8) {}
         pub fn set_text_outline(&self, _color: Option<String>) {}
         pub fn clear(&self) {}
         pub fn undo(&self) {}

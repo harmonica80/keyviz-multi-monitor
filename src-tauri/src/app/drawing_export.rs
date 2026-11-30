@@ -210,7 +210,7 @@ fn drawings_to_json(drawings: &[DrawingItem], dx: i32, dy: i32) -> Vec<serde_jso
             "color": color_hex(*color), "width": width, "erase": erase, "rotation": rotation, "group": group,
         }),
         DrawingItem::Shape { tool, start, end, color, width, rotation, group } => json!({
-            "type": "shape", "tool": tool.as_str(), "start": pt(start), "end": pt(end),
+            "type": "shape", "tool": save_tool_name(*tool), "start": pt(start), "end": pt(end),
             "color": color_hex(*color), "width": width, "rotation": rotation, "group": group,
         }),
         DrawingItem::Text { start, text, color, width, rotation, group, outline } => json!({
@@ -249,7 +249,7 @@ fn drawings_from_json(values: &[serde_json::Value], dx: i32, dy: i32, sx: f64, s
             })
         }
         "shape" => Some(DrawingItem::Shape {
-            tool: parse_tool(value["tool"].as_str()?)?,
+            tool: parse_save_tool(value["tool"].as_str()?)?,
             start: point(&value["start"])?, end: point(&value["end"])?,
             color: color(value), width: width(value), rotation: rotation(value), group: group(value),
         }),
