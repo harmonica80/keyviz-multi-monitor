@@ -242,7 +242,7 @@ export const DrawingToolbarSettings = () => {
       <Item variant="muted">
         <ItemContent>
           <ItemTitle>{t("Screenshot Area History")}</ItemTitle>
-          <ItemDescription>{t("How many past screenshot areas are remembered. In the screenshot window, press R to reuse the last area, and keep pressing R to step back through older ones.")}</ItemDescription>
+          <ItemDescription>{t("How many past screenshot areas and captured images are remembered. Images are kept in the Downloads folder as capture_history_01.webp, 02, 03... (01 is the newest). In the screenshot window, press R to reuse the last area (keep pressing for older ones); press , to show the previous captured image and . to show the next.")}</ItemDescription>
           <div className="mt-2 flex items-center gap-2">
             <input
               type="number"

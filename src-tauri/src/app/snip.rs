@@ -25,6 +25,9 @@ use crate::app::export_io;
 
 static ACTIVE: AtomicBool = AtomicBool::new(false);
 static NEXT_NOTE: AtomicU32 = AtomicU32::new(1);
+/// How many captured images are kept as `capture_history_NN.webp` (set by `snip_start`).
+static HISTORY_LIMIT: AtomicU32 = AtomicU32::new(10);
+static HISTORY_LOCK: Mutex<()> = Mutex::new(());
 /// Milliseconds (since `clock()` started) until which a just-closed selection still owns Esc.
 static ESC_UNTIL: AtomicU64 = AtomicU64::new(0);
 
@@ -294,6 +297,7 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
             }
         }
         ACTIVE.store(true, Ordering::Relaxed);
+        HISTORY_LIMIT.store(history.unwrap_or(10).clamp(1, 50), Ordering::Relaxed);
         if let Err(error) = open_selection_window(&app, left, top, width, height, history.unwrap_or(10).clamp(1, 50)) {
             close_selection(&app);
             return Err(error);
@@ -302,6 +306,73 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
     })
     .await
     .map_err(|e| e.to_string())?
+}
+
+// ------------------------------------------------------------ capture history (webp files)
+
+fn history_path(dir: &std::path::Path, number: u32) -> std::path::PathBuf {
+    dir.join(format!("capture_history_{number:02}.webp"))
+}
+
+fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
+    if rgba.len() != width as usize * height as usize * 4 {
+        return Err("WebP buffer size does not match the image size".into());
+    }
+    let mut out = Vec::new();
+    image_webp::WebPEncoder::new(&mut out)
+        .encode(rgba, width, height, image_webp::ColorType::Rgba8)
+        .map_err(|e| e.to_string())?;
+    Ok(out)
+}
+
+/// Stores a new capture as `capture_history_01.webp`; older ones move up by one number
+/// (02, 03, ...) and anything beyond `limit` is deleted.
+fn history_push(dir: &std::path::Path, limit: u32, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+    let limit = limit.clamp(1, 50);
+    let bytes = encode_webp(width, height, rgba)?;
+    let _guard = HISTORY_LOCK.lock().map_err(|e| e.to_string())?;
+    std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
+    // Delete numbers beyond the limit (the limit may have been lowered), then shift up.
+    for number in limit..=50 {
+        let _ = std::fs::remove_file(history_path(dir, number));
+    }
+    for number in (1..limit).rev() {
+        let from = history_path(dir, number);
+        if from.exists() {
+            let _ = std::fs::rename(&from, history_path(dir, number + 1));
+        }
+    }
+    std::fs::write(history_path(dir, 1), bytes).map_err(|e| e.to_string())
+}
+
+fn history_read(dir: &std::path::Path, limit: u32, number: u32) -> Result<Vec<u8>, String> {
+    if number < 1 || number > limit.clamp(1, 50) {
+        return Err("No older capture".into());
+    }
+    let _guard = HISTORY_LOCK.lock().map_err(|e| e.to_string())?;
+    std::fs::read(history_path(dir, number)).map_err(|_| "No older capture".to_string())
+}
+
+fn history_dir(app: &AppHandle) -> std::path::PathBuf {
+    use tauri::Manager as _;
+    app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir())
+}
+
+/// Keeps a copy of a captured region in the Downloads folder without delaying the action.
+fn remember_capture(app: &AppHandle, width: u32, height: u32, rgba: Vec<u8>) {
+    let dir = history_dir(app);
+    let limit = HISTORY_LIMIT.load(Ordering::Relaxed);
+    std::thread::spawn(move || {
+        if let Err(error) = history_push(&dir, limit, width, height, &rgba) {
+            crate::app::diagnostics::record_event(format!("Could not keep the capture history: {error}"));
+        }
+    });
+}
+
+/// History image `number` (1 = newest) as WebP, for the selection window (`,` / `.` keys).
+#[tauri::command]
+pub fn snip_history_image(app: AppHandle, number: u32) -> Result<Response, String> {
+    history_read(&history_dir(&app), HISTORY_LIMIT.load(Ordering::Relaxed), number).map(Response::new)
 }
 
 /// The frozen screen (PNG) for the selection window to show.
@@ -333,6 +404,7 @@ pub async fn snip_action(app: AppHandle, kind: String, x: f64, y: f64, w: f64, h
         match kind.as_str() {
             "png" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
+                remember_capture(&app, region.w, region.h, rgba.clone());
                 let path = save_png(&app, dir.as_deref(), region.w, region.h, &rgba)?;
                 Ok(SnipResult { path: Some(path) })
             }
@@ -344,12 +416,14 @@ pub async fn snip_action(app: AppHandle, kind: String, x: f64, y: f64, w: f64, h
             }
             "copy" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
+                remember_capture(&app, region.w, region.h, rgba.clone());
                 copy_rgba(region.w, region.h, rgba)?;
                 close_selection(&app);
                 Ok(SnipResult { path: None })
             }
             "pin" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
+                remember_capture(&app, region.w, region.h, rgba.clone());
                 create_note(&app, left + region.x as i32, top + region.y as i32, region.w, region.h, rgba, dir)?;
                 close_selection(&app);
                 Ok(SnipResult { path: None })
@@ -519,6 +593,24 @@ pub fn snip_note_zoom(app: AppHandle, id: u32, steps: f64, x: f64, y: f64) -> Re
 
 #[cfg(test)]
 mod tests {
+    #[test]
+    fn capture_history_keeps_newest_first_and_limit() {
+        let dir = std::env::temp_dir().join(format!("keyviz-history-{}", std::process::id()));
+        let _ = std::fs::remove_dir_all(&dir);
+        for shade in 1..=4u8 {
+            history_push(&dir, 3, 1, 1, &[shade, 0, 0, 255]).unwrap();
+        }
+        assert!(history_path(&dir, 3).exists());
+        assert!(!history_path(&dir, 4).exists());
+        assert!(history_read(&dir, 3, 1).is_ok());
+        assert!(history_read(&dir, 3, 4).is_err());
+        assert!(history_read(&dir, 3, 0).is_err());
+        // Lowering the limit removes the older files.
+        history_push(&dir, 2, 1, 1, &[9, 0, 0, 255]).unwrap();
+        assert!(!history_path(&dir, 3).exists());
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
     use super::*;
 
     fn session() -> SnipSession {

@@ -89,6 +89,10 @@ export default function SnipPage() {
   const dragRef = useRef<Drag | null>(null);
   const imageRef = useRef<HTMLImageElement>(null);
   const historyIndexRef = useRef(0);
+  // Capture history viewer: 0 = the frozen screen, n = capture_history_NN.webp (1 = newest).
+  const [viewNumber, setViewNumber] = useState(0);
+  const [viewUrl, setViewUrl] = useState<string | null>(null);
+  const viewNumberRef = useRef(0);
 
   useEffect(() => {
     let url: string | null = null;
@@ -104,6 +108,33 @@ export default function SnipPage() {
       cancelled = true;
       if (url) URL.revokeObjectURL(url);
     };
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+  }, []);
+
+  const showHistory = useCallback(async (number: number) => {
+    if (number <= 0) {
+      viewNumberRef.current = 0;
+      setViewNumber(0);
+      setViewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return null;
+      });
+      setNotice(null);
+      return;
+    }
+    try {
+      const buffer = await invoke<ArrayBuffer>("snip_history_image", { number });
+      const url = URL.createObjectURL(new Blob([buffer], { type: "image/webp" }));
+      viewNumberRef.current = number;
+      setViewNumber(number);
+      setViewUrl((old) => {
+        if (old) URL.revokeObjectURL(old);
+        return url;
+      });
+      setNotice(null);
+    } catch {
+      setNotice({ text: t("No older capture"), error: true });
+    }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
 
@@ -154,6 +185,11 @@ export default function SnipPage() {
       } else if (event.key.toLowerCase() === "c" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         void run("copy");
+      } else if ((event.key === "," || event.key === "." || event.code === "Comma" || event.code === "Period") && !event.ctrlKey && !event.metaKey && !event.altKey) {
+        // , shows the previous captured image, . the next one (back to the frozen screen at the end).
+        event.preventDefault();
+        const back = event.key === "," || event.code === "Comma";
+        void showHistory(Math.max(0, viewNumberRef.current + (back ? 1 : -1)));
       } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // R: use the last region again; pressing R again steps back through older ones.
         event.preventDefault();
@@ -275,6 +311,9 @@ export default function SnipPage() {
         html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
         .snip-root { position: fixed; inset: 0; cursor: crosshair; user-select: none; -webkit-user-select: none; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; }
         .snip-root img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
+        .snip-history { position: absolute; inset: 0; background: rgba(0,0,0,.78); display: grid; place-items: center; pointer-events: none; }
+        .snip-history img { position: static; width: auto; height: auto; max-width: 92vw; max-height: 86vh; box-shadow: 0 4px 24px rgba(0,0,0,.6); outline: 1px solid rgba(255,255,255,.4); }
+        .snip-history-label { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 6px 14px; color: #fff; background: rgba(30,30,30,.9); border-radius: 6px; font-size: 14px; white-space: nowrap; }
         .snip-dim { position: absolute; inset: 0; background: rgba(0,0,0,.45); pointer-events: none; }
         .snip-box { position: absolute; box-sizing: border-box; border: 2px solid #2b7cff; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); pointer-events: none; }
         .snip-handle { position: absolute; width: 11px; height: 11px; margin: -5.5px 0 0 -5.5px; border-radius: 50%; background: #fff; border: 2px solid #2b7cff; box-sizing: border-box; }
@@ -290,7 +329,15 @@ export default function SnipPage() {
       `}</style>
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
-      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last / older area · Esc to cancel")}</div>}
+      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last / older area · , . browse past captures · Esc to cancel")}</div>}
+      {viewUrl && (
+        <div className="snip-history">
+          <img src={viewUrl} alt="" draggable={false} />
+          <div className="snip-history-label">
+            {t("Past capture {n} (, older · . newer)").replace("{n}", String(viewNumber))}
+          </div>
+        </div>
+      )}
       {rect && (
         <>
           <div className="snip-box" style={{ left: rect.x - 1, top: rect.y - 1, width: rect.w + 2, height: rect.h + 2 }} />

@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59 → v1.0.60）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -284,3 +284,9 @@
 - 工作列問題（游標狀態截圖後工作列無法點按，切換工具再切回游標或關閉工具列才恢復）：v1.0.58 的 `ResyncAfterSnip` 在 `close_selection` 內立即送出，但 `window.destroy()` 非同步，視窗尚未真的消失；且游標狀態下 `sync_input_surface_visibility` 對本來就隱藏的輸入視窗是 no-op，與「切換工具」實際流程（輸入視窗先 SW_SHOWWINDOW|TOPMOST 再 SW_HIDE）不同。改為：`close_selection` 啟動執行緒，延遲 200ms 與 700ms 各呼叫一次 `restore_taskbar()` + `resync_after_snip()`；`ResyncAfterSnip` 在 `click_through` 時暫時設 false 呼叫 sync（顯示輸入視窗）再設回 true（隱藏）。根本原因仍未能在 Linux 上確認，需實機回報；若仍無效，下一步可考慮在截圖期間不對 input/display 視窗設 `WDA_EXCLUDEFROMCAPTURE`（`capture_screen`）或改以 `SetWindowPos` 重新排列工作列 z-order。
 
 - 已發佈為正式版 v1.0.59（含 v1.0.55～v1.0.58；main fast-forward，workflow_dispatch release_tag=v1.0.59）。使用者實測確認截圖後工作列問題已修好。
+
+## v1.0.60（測試版）：截圖歷史影像（webp）與 , . 快速鍵
+
+- `snip.rs`：新增 `history_push`（寫 `capture_history_01.webp`，舊檔 NN→NN+1，超過 `limit` 刪除，`HISTORY_LOCK` 保護）、`history_read`、`remember_capture`（`snip_action` 的 png／copy／pin 都會在背景執行緒存一份；json 不存）、命令 `snip_history_image(number)`（`lib.rs` 已註冊）。資料夾固定為系統「下載」（`app.path().download_dir()`），不跟「預設儲存位置」設定。上限 `HISTORY_LIMIT` 由 `snip_start` 的 `history` 參數設定（1–50，預設 10）。WebP 以新增依賴 `image-webp 0.2`（無損）編碼；單元測試 `capture_history_keeps_newest_first_and_limit`。
+- `snip.tsx`：逗號／句號（`event.key` 或 `event.code`）切換 `viewNumber`（0＝凍結畫面，n＝第 n 張歷史），歷史影像以 `.snip-history` 蓋層置中顯示（不攔截滑鼠，仍可框選）；沒有更早的會顯示「沒有更早的截圖了」。
+- 說明文字：i18n 英文鍵與中文已更新（設定頁說明、工具列按鈕提示、框選提示）。

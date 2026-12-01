@@ -211,7 +211,7 @@ export function DrawingToolbarView({
         <button
           className="drawing-single drawing-snip-button"
           aria-label={t("Screenshot and pin")}
-          title={`${t("Screenshot and pin")}\n${t("Drag to select an area, then pin it as a sticky note, save, or copy it")}\n${t("Press R to reuse the last area (press again for older ones)")}`}
+          title={`${t("Screenshot and pin")}\n${t("Drag to select an area, then pin it as a sticky note, save, or copy it")}\n${t("Press R to reuse the last area (press again for older ones). Press , to show the previous captured image, . for the next")}`}
           onClick={onSnip}
         >
           <Icon />

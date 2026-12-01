@@ -1,6 +1,6 @@
 [package]
 name = "keyviz"
-version = "1.0.59"
+version = "1.0.60"
 description = "A Tauri App"
 authors = ["you"]
 edition = "2021"
@@ -37,6 +37,7 @@ tauri-plugin-prevent-default = "4"
 png = "0.17"
 arboard = { version = "3", default-features = false, features = ["image-data"] }
 base64 = "0.22"
+image-webp = "0.2"
 
 [target.'cfg(target_os = "windows")'.dependencies]
 windows = { version = "0.48", features = [
