@@ -1375,6 +1375,7 @@ pub fn run() {
             app::snip::snip_action,
             app::snip::snip_note_image,
             app::snip::snip_note_close,
+            app::snip::snip_note_close_all,
             app::snip::snip_note_copy,
             app::snip::snip_note_save,
             app::snip::snip_note_drag,

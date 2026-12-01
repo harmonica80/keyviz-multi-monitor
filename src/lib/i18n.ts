@@ -83,6 +83,7 @@ const zhTW: Record<string, string> = {
   "Drag to select an area · Esc to cancel": "拖曳框選範圍 · 按 Esc 取消",
   "Drag to select an area · R repeat last / older area · Esc to cancel": "拖曳選取範圍 · 按 R 重複上次範圍（再按往前推）· Esc 取消",
   "No previous area yet": "還沒有上一次的範圍",
+  "Close all pinned notes": "關閉全部釘選的便利貼",
   "No older area": "沒有更早的範圍了",
   "Press R to reuse the last area (press again for older ones)": "按 R 重複截取上一次的範圍（再按 R 往前推回更早的範圍）",
   "Screenshot Area History": "截圖範圍歷史記錄",

@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -277,3 +277,8 @@
 - 使用者回報：截圖後滑鼠移到 Windows 工作列仍無法點按，切換到其他工具再切回游標或關閉工具列才恢復。推測是截圖視窗關閉後繪圖層的輸入視窗／z-order 狀態未重整。新增 `DrawingCommand::ResyncAfterSnip`（`native_drawing.rs`；`resync_after_snip()`，stub 為空），做 `ReleaseCapture` + `sync_input_surface_visibility` + `replace_tool_cursor` + `apply_command_inner_raise` + `refresh_overlay`，由 `snip::close_selection` 在 `restore_taskbar()` 之後呼叫（`try_state`/`try_lock`，避免死鎖）。未能在 Linux 驗證，需實機回報。
 - 歷史範圍：store 新增 `snipHistory`（1–50，預設 10，`normalizeSnipHistory`），設定頁 `settings/drawing-toolbar.tsx` 在「預設儲存位置」下新增數字輸入。`snip_start` 新增 `history` 參數，經視窗網址 `?mode=snip&history=N` 傳給 `snip.tsx`。歷史存在 `localStorage` 的 `keyviz-snip-history`（影像像素，新→舊，相同範圍去重），R 鍵每按一次往更舊的一筆（索引存在元件 ref，每次開啟截圖視窗從最新開始），到底顯示「沒有更早的範圍了」。舊的 `keyviz-snip-last-region` 不再使用。
 - 截圖按鈕提示（`drawing-toolbar-view.tsx`）加入 R 鍵說明；i18n 已補。
+
+## v1.0.59（測試版）：關閉全部便利貼、截圖後工作列（第三次嘗試）
+
+- 新增 `snip_note_close_all`（`snip.rs`、`lib.rs` 註冊）與 `pin-note.tsx` 的「關閉全部釘選的便利貼」按鈕（Trash2 圖示，位於取消釘選旁）。
+- 工作列問題（游標狀態截圖後工作列無法點按，切換工具再切回游標或關閉工具列才恢復）：v1.0.58 的 `ResyncAfterSnip` 在 `close_selection` 內立即送出，但 `window.destroy()` 非同步，視窗尚未真的消失；且游標狀態下 `sync_input_surface_visibility` 對本來就隱藏的輸入視窗是 no-op，與「切換工具」實際流程（輸入視窗先 SW_SHOWWINDOW|TOPMOST 再 SW_HIDE）不同。改為：`close_selection` 啟動執行緒，延遲 200ms 與 700ms 各呼叫一次 `restore_taskbar()` + `resync_after_snip()`；`ResyncAfterSnip` 在 `click_through` 時暫時設 false 呼叫 sync（顯示輸入視窗）再設回 true（隱藏）。根本原因仍未能在 Linux 上確認，需實機回報；若仍無效，下一步可考慮在截圖期間不對 input/display 視窗設 `WDA_EXCLUDEFROMCAPTURE`（`capture_screen`）或改以 `SetWindowPos` 重新排列工作列 z-order。

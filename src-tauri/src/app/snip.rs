@@ -184,13 +184,24 @@ pub fn close_selection(app: &AppHandle) {
     clear_session();
     close_window(app, "snip");
     restore_taskbar();
-    // Same re-sync a tool switch does: the user reported the taskbar stays unclickable until
-    // another tool is picked (or the toolbar is closed).
-    if let Some(state) = app.try_state::<Mutex<crate::app::state::AppState>>() {
-        if let Ok(state) = state.try_lock() {
-            state.drawing_overlay.resync_after_snip();
+    // The selection window is destroyed asynchronously, so re-sync the drawing layer (what a tool
+    // switch does) a little later, twice, once the window is really gone. Without it the Windows
+    // taskbar stays unclickable in the cursor state until another tool is picked.
+    let handle = app.clone();
+    std::thread::spawn(move || {
+        for delay in [200u64, 700] {
+            std::thread::sleep(std::time::Duration::from_millis(delay));
+            if is_open() {
+                return; // a new selection started meanwhile
+            }
+            restore_taskbar();
+            if let Some(state) = handle.try_state::<Mutex<crate::app::state::AppState>>() {
+                if let Ok(state) = state.try_lock() {
+                    state.drawing_overlay.resync_after_snip();
+                }
+            }
         }
-    }
+    });
 }
 
 /// A topmost window that covers the whole screen makes Windows push the taskbar down; after the
@@ -424,6 +435,18 @@ pub fn snip_note_close(app: AppHandle, id: u32) {
         map.remove(&id);
     }
     close_window(&app, &note_label(id));
+}
+
+/// Closes every pinned note at once.
+#[tauri::command]
+pub fn snip_note_close_all(app: AppHandle) {
+    let ids: Vec<u32> = match notes().lock() {
+        Ok(mut map) => map.drain().map(|(id, _)| id).collect(),
+        Err(_) => return,
+    };
+    for id in ids {
+        close_window(&app, &note_label(id));
+    }
 }
 
 #[tauri::command]

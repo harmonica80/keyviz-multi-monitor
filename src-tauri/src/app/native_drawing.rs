@@ -2058,6 +2058,14 @@ mod platform {
                     return;
                 }
                 ReleaseCapture();
+                if state.click_through {
+                    // Cursor state: do what switching to a drawing tool and back does. The input
+                    // windows are shown (topmost, full screen) and hidden again, which is what
+                    // gets the taskbar clickable again after a screenshot.
+                    state.click_through = false;
+                    sync_input_surface_visibility(state);
+                    state.click_through = true;
+                }
                 sync_input_surface_visibility(state);
                 replace_tool_cursor(state, false);
                 apply_command_inner_raise(state);

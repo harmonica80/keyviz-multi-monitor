@@ -1,11 +1,11 @@
 import { invoke } from "@tauri-apps/api/core";
-import { Copy, PinOff, Save } from "lucide-react";
+import { Copy, PinOff, Save, Trash2 } from "lucide-react";
 import { PointerEvent as ReactPointerEvent, WheelEvent as ReactWheelEvent, useEffect, useState } from "react";
 import { useTranslation } from "@/lib/i18n";
 
 /**
  * A pinned screenshot (sticky note): always on top, the wheel resizes it, dragging moves it, and
- * while the pointer is over it a bar appears with: unpin, save image, copy image.
+ * while the pointer is over it a bar appears with: unpin, close all notes, save image, copy image.
  */
 
 const fileName = (path: string) => path.split(/[\\/]/).pop() ?? path;
@@ -40,6 +40,7 @@ export default function PinNotePage() {
   }, [notice]);
 
   const unpin = () => void invoke("snip_note_close", { id });
+  const unpinAll = () => void invoke("snip_note_close_all");
 
   useEffect(() => {
     const onKey = (event: KeyboardEvent) => {
@@ -106,6 +107,9 @@ export default function PinNotePage() {
         <div className="note-bar" data-note-bar onPointerDown={stop} style={{ visibility: hover ? "visible" : "hidden" }}>
           <button title={t("Unpin")} aria-label={t("Unpin")} onClick={unpin}>
             <PinOff size={17} />
+          </button>
+          <button title={t("Close all pinned notes")} aria-label={t("Close all pinned notes")} onClick={unpinAll}>
+            <Trash2 size={17} />
           </button>
           <button title={t("Save image")} aria-label={t("Save image")} onClick={() => void save()}>
             <Save size={17} />
