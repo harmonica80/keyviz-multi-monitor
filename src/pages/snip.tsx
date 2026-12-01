@@ -146,7 +146,7 @@ export default function SnipPage() {
       } else if (event.key.toLowerCase() === "c" && (event.ctrlKey || event.metaKey)) {
         event.preventDefault();
         void run("copy");
-      } else if (event.key.toLowerCase() === "b" && !event.ctrlKey && !event.metaKey && !event.altKey) {
+      } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // B: use the last region again (clamped to this screen layout).
         event.preventDefault();
         const last = loadLastRegion();
@@ -275,7 +275,7 @@ export default function SnipPage() {
       `}</style>
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
-      {!rect && <div className="snip-hint">{t("Drag to select an area · B repeat last area · Esc to cancel")}</div>}
+      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last area · Esc to cancel")}</div>}
       {rect && (
         <>
           <div className="snip-box" style={{ left: rect.x - 1, top: rect.y - 1, width: rect.w + 2, height: rect.h + 2 }} />

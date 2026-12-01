@@ -81,7 +81,7 @@ const zhTW: Record<string, string> = {
   "Copied to the clipboard": "已複製到剪貼簿",
   "Saved: {name}": "已儲存：{name}",
   "Drag to select an area · Esc to cancel": "拖曳框選範圍 · 按 Esc 取消",
-  "Drag to select an area · B repeat last area · Esc to cancel": "拖曳選取範圍 · 按 B 重複上次範圍 · Esc 取消",
+  "Drag to select an area · R repeat last area · Esc to cancel": "拖曳選取範圍 · 按 R 重複上次範圍 · Esc 取消",
   "No previous area yet": "還沒有上一次的範圍",
   "Wheel: resize · Drag: move": "滾輪：調整大小 · 拖曳：移動",
   "The selection is empty": "框選範圍是空的",

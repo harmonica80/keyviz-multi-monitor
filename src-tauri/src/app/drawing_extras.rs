@@ -250,7 +250,7 @@ unsafe fn ruler_second_click(state: &mut OverlayState, point: Point) {
 unsafe fn protractor_place(state: &mut OverlayState, point: Point) {
     let before = state.drawings.clone();
     let item = DrawingItem::Shape {
-        tool: NativeTool::Protractor,
+        tool: if state.ruler_fill { NativeTool::ProtractorF } else { NativeTool::Protractor },
         start: Point { x: point.x - PROTRACTOR_RADIUS, y: point.y - PROTRACTOR_RADIUS },
         end: Point { x: point.x + PROTRACTOR_RADIUS, y: point.y + PROTRACTOR_MARGIN },
         color: state.color,
