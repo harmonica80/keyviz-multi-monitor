@@ -278,7 +278,9 @@
 - 歷史範圍：store 新增 `snipHistory`（1–50，預設 10，`normalizeSnipHistory`），設定頁 `settings/drawing-toolbar.tsx` 在「預設儲存位置」下新增數字輸入。`snip_start` 新增 `history` 參數，經視窗網址 `?mode=snip&history=N` 傳給 `snip.tsx`。歷史存在 `localStorage` 的 `keyviz-snip-history`（影像像素，新→舊，相同範圍去重），R 鍵每按一次往更舊的一筆（索引存在元件 ref，每次開啟截圖視窗從最新開始），到底顯示「沒有更早的範圍了」。舊的 `keyviz-snip-last-region` 不再使用。
 - 截圖按鈕提示（`drawing-toolbar-view.tsx`）加入 R 鍵說明；i18n 已補。
 
-## v1.0.59（測試版）：關閉全部便利貼、截圖後工作列（第三次嘗試）
+## v1.0.59（正式版）：關閉全部便利貼、截圖後工作列（第三次嘗試）
 
 - 新增 `snip_note_close_all`（`snip.rs`、`lib.rs` 註冊）與 `pin-note.tsx` 的「關閉全部釘選的便利貼」按鈕（Trash2 圖示，位於取消釘選旁）。
 - 工作列問題（游標狀態截圖後工作列無法點按，切換工具再切回游標或關閉工具列才恢復）：v1.0.58 的 `ResyncAfterSnip` 在 `close_selection` 內立即送出，但 `window.destroy()` 非同步，視窗尚未真的消失；且游標狀態下 `sync_input_surface_visibility` 對本來就隱藏的輸入視窗是 no-op，與「切換工具」實際流程（輸入視窗先 SW_SHOWWINDOW|TOPMOST 再 SW_HIDE）不同。改為：`close_selection` 啟動執行緒，延遲 200ms 與 700ms 各呼叫一次 `restore_taskbar()` + `resync_after_snip()`；`ResyncAfterSnip` 在 `click_through` 時暫時設 false 呼叫 sync（顯示輸入視窗）再設回 true（隱藏）。根本原因仍未能在 Linux 上確認，需實機回報；若仍無效，下一步可考慮在截圖期間不對 input/display 視窗設 `WDA_EXCLUDEFROMCAPTURE`（`capture_screen`）或改以 `SetWindowPos` 重新排列工作列 z-order。
+
+- 已發佈為正式版 v1.0.59（含 v1.0.55～v1.0.58；main fast-forward，workflow_dispatch release_tag=v1.0.59）。使用者實測確認截圖後工作列問題已修好。
