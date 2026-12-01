@@ -8,6 +8,7 @@ import { useTranslation } from "@/lib/i18n";
 import {
   type DrawingToolbarSide,
   type RadialStyle,
+  MAX_SNIP_HISTORY,
   useDrawingToolbar,
 } from "@/stores/drawing_toolbar";
 import { DRAWING_THEMES, drawingThemeVariables } from "@/lib/drawing-themes";
@@ -51,6 +52,8 @@ export const DrawingToolbarSettings = () => {
   const resetToolbar = useDrawingToolbar((state) => state.resetToolbar);
   const saveDir = useDrawingToolbar((state) => state.saveDir);
   const setSaveDir = useDrawingToolbar((state) => state.setSaveDir);
+  const snipHistory = useDrawingToolbar((state) => state.snipHistory);
+  const setSnipHistory = useDrawingToolbar((state) => state.setSnipHistory);
   const [effectiveSaveDir, setEffectiveSaveDir] = useState("");
   const radialRightClick = useDrawingToolbar((state) => state.radialRightClick);
   const setRadialRightClick = useDrawingToolbar((state) => state.setRadialRightClick);
@@ -232,6 +235,25 @@ export const DrawingToolbarSettings = () => {
               <RotateCcw className="mr-2 size-4" />
               {t("Use Downloads")}
             </Button>
+          </div>
+        </ItemContent>
+      </Item>
+
+      <Item variant="muted">
+        <ItemContent>
+          <ItemTitle>{t("Screenshot Area History")}</ItemTitle>
+          <ItemDescription>{t("How many past screenshot areas are remembered. In the screenshot window, press R to reuse the last area, and keep pressing R to step back through older ones.")}</ItemDescription>
+          <div className="mt-2 flex items-center gap-2">
+            <input
+              type="number"
+              min={1}
+              max={MAX_SNIP_HISTORY}
+              value={snipHistory}
+              aria-label={t("Screenshot Area History")}
+              onChange={(event) => setSnipHistory(Number(event.target.value))}
+              className="w-24 rounded-lg border bg-background px-3 py-1.5 text-sm"
+            />
+            <span className="text-sm text-muted-foreground">{t("times (1-50, default 10)")}</span>
           </div>
         </ItemContent>
       </Item>

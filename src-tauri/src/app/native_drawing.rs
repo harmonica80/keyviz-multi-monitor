@@ -334,6 +334,9 @@ mod platform {
         /// `Raise` this is safe to call periodically: when nothing changed it
         /// performs no z-order operation at all.
         RaiseIfDemoted,
+        /// After the snip selection window closed: redo what a tool switch does (input windows,
+        /// cursor, z-order) so nothing is left covering the Windows taskbar.
+        ResyncAfterSnip,
         PointerDown {
             x: i32,
             y: i32,
@@ -1068,6 +1071,13 @@ mod platform {
             let _ = sender.send(DrawingCommand::RaiseIfDemoted);
         }
 
+        pub fn resync_after_snip(&self) {
+            let Some(sender) = &self.sender else {
+                return;
+            };
+            let _ = sender.send(DrawingCommand::ResyncAfterSnip);
+        }
+
         pub fn pointer_down(&self, x: i32, y: i32) {
             let Some(sender) = &self.sender else {
                 return;
@@ -1556,7 +1566,7 @@ mod platform {
 
         if state.radial.is_some() && !matches!(&command,
             DrawingCommand::ToggleRadial | DrawingCommand::CancelRadial | DrawingCommand::Raise
-            | DrawingCommand::RaiseIfDemoted
+            | DrawingCommand::RaiseIfDemoted | DrawingCommand::ResyncAfterSnip
             | DrawingCommand::SetToolbarPassthrough(_) | DrawingCommand::PointerMove { .. }
             | DrawingCommand::SetColor(_) | DrawingCommand::Undo | DrawingCommand::Redo
             | DrawingCommand::SetToolbarHidden(_) | DrawingCommand::RadialClick { .. }
@@ -1568,6 +1578,7 @@ mod platform {
         if state.probe.is_some() {
             match &command {
                 DrawingCommand::Raise | DrawingCommand::RaiseIfDemoted | DrawingCommand::Focus
+                | DrawingCommand::ResyncAfterSnip
                 | DrawingCommand::PointerDown { .. }
                 | DrawingCommand::PointerMove { .. } | DrawingCommand::PointerUp { .. } => return,
                 DrawingCommand::SetToolbarPassthrough(bounds) => {
@@ -2041,6 +2052,16 @@ mod platform {
                     return;
                 }
                 apply_command_inner_raise(state);
+            }
+            DrawingCommand::ResyncAfterSnip => {
+                if !state.visible || state.probe.is_some() {
+                    return;
+                }
+                ReleaseCapture();
+                sync_input_surface_visibility(state);
+                replace_tool_cursor(state, false);
+                apply_command_inner_raise(state);
+                refresh_overlay(state);
             }
             DrawingCommand::PointerDown { x, y } => {
                 if state.radial.is_some() { return; }
@@ -6594,6 +6615,7 @@ mod platform_stub {
         pub fn focus(&self) {}
         pub fn raise(&self) {}
         pub fn raise_if_demoted(&self) {}
+        pub fn resync_after_snip(&self) {}
         pub fn resize(&self, _monitors: Vec<(i32, i32, i32, i32)>) {}
         pub fn pointer_down(&self, _x: i32, _y: i32) {}
         pub fn pointer_move(&self, _x: i32, _y: i32) {}

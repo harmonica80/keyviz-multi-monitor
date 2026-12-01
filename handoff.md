@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -271,3 +271,9 @@
 - 量角器背景無效的原因：`protractor_place`（`drawing_extras.rs`）放置時固定建立 `NativeTool::Protractor`（無底色），從未使用 `ProtractorF`。改為 `state.ruler_fill` 為真時建立 `ProtractorF`。已放置的量角器不會因之後切換背景選項而改變。
 - 截圖「重複上一次範圍」快速鍵由 B 改為 R（`src/pages/snip.tsx`、`src/lib/i18n.ts` 提示文字）；v1.0.56 段落中的 B 鍵敘述已同步改為 R 鍵。
 - 驗證：Linux 只能編譯 stub，Windows 實際繪製以 CI 與實機為準。
+
+## v1.0.58（測試版）：截圖 R 鍵歷史、設定、工作列重新同步
+
+- 使用者回報：截圖後滑鼠移到 Windows 工作列仍無法點按，切換到其他工具再切回游標或關閉工具列才恢復。推測是截圖視窗關閉後繪圖層的輸入視窗／z-order 狀態未重整。新增 `DrawingCommand::ResyncAfterSnip`（`native_drawing.rs`；`resync_after_snip()`，stub 為空），做 `ReleaseCapture` + `sync_input_surface_visibility` + `replace_tool_cursor` + `apply_command_inner_raise` + `refresh_overlay`，由 `snip::close_selection` 在 `restore_taskbar()` 之後呼叫（`try_state`/`try_lock`，避免死鎖）。未能在 Linux 驗證，需實機回報。
+- 歷史範圍：store 新增 `snipHistory`（1–50，預設 10，`normalizeSnipHistory`），設定頁 `settings/drawing-toolbar.tsx` 在「預設儲存位置」下新增數字輸入。`snip_start` 新增 `history` 參數，經視窗網址 `?mode=snip&history=N` 傳給 `snip.tsx`。歷史存在 `localStorage` 的 `keyviz-snip-history`（影像像素，新→舊，相同範圍去重），R 鍵每按一次往更舊的一筆（索引存在元件 ref，每次開啟截圖視窗從最新開始），到底顯示「沒有更早的範圍了」。舊的 `keyviz-snip-last-region` 不再使用。
+- 截圖按鈕提示（`drawing-toolbar-view.tsx`）加入 R 鍵說明；i18n 已補。

@@ -79,6 +79,9 @@ interface DrawingToolbarState {
   radialShortcut: string[];
   /** Folder for saved PNG / JSON files; empty means the Downloads folder. */
   saveDir: string;
+  /** Number of past snip regions remembered for the R key. */
+  snipHistory: number;
+  setSnipHistory: (count: number) => void;
   radialRightClick: boolean;
   radialStyle: RadialStyle;
   radialColors: [string, string];
@@ -167,6 +170,13 @@ const normalizeDrawingToolbarSide = (side: unknown): DrawingToolbarSide =>
 // The Q circular-menu shortcut was removed; the field stays only for old settings files.
 const normalizeRadialShortcut = (_value?: unknown): string[] => [];
 
+export const DEFAULT_SNIP_HISTORY = 10;
+export const MAX_SNIP_HISTORY = 50;
+/** How many past snip regions the R key can step back through (1-50, default 10). */
+export const normalizeSnipHistory = (value: unknown): number => {
+  const n = typeof value === "number" ? value : Number(value);
+  return Number.isFinite(n) ? Math.min(MAX_SNIP_HISTORY, Math.max(1, Math.round(n))) : DEFAULT_SNIP_HISTORY;
+};
 const normalizeSaveDir = (value: unknown): string =>
   typeof value === "string" ? value.trim() : "";
 
@@ -175,6 +185,8 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
   (set) => ({
     radialShortcut: [],
     saveDir: "",
+    snipHistory: DEFAULT_SNIP_HISTORY,
+    setSnipHistory: (count) => set({ snipHistory: normalizeSnipHistory(count) }),
     radialRightClick: true,
     radialStyle: "pearl",
     radialColors: [...DEFAULT_RADIAL_COLORS],
@@ -254,6 +266,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
         return {
           radialShortcut: normalizeRadialShortcut(state.radialShortcut),
           saveDir: normalizeSaveDir(state.saveDir),
+          snipHistory: normalizeSnipHistory(state.snipHistory),
           radialRightClick: normalizeRadialRightClick(state.radialRightClick),
           radialStyle: normalizeRadialStyle(state.radialStyle),
           radialColors: normalizeRadialColors(state.radialColors),
@@ -284,6 +297,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           ...currentState,
           radialShortcut: normalizeRadialShortcut(state.radialShortcut),
           saveDir: normalizeSaveDir(state.saveDir),
+          snipHistory: normalizeSnipHistory(state.snipHistory),
           radialRightClick: normalizeRadialRightClick(state.radialRightClick),
           radialStyle: normalizeRadialStyle(state.radialStyle),
           radialColors: normalizeRadialColors(state.radialColors),

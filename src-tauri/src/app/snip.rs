@@ -184,6 +184,13 @@ pub fn close_selection(app: &AppHandle) {
     clear_session();
     close_window(app, "snip");
     restore_taskbar();
+    // Same re-sync a tool switch does: the user reported the taskbar stays unclickable until
+    // another tool is picked (or the toolbar is closed).
+    if let Some(state) = app.try_state::<Mutex<crate::app::state::AppState>>() {
+        if let Ok(state) = state.try_lock() {
+            state.drawing_overlay.resync_after_snip();
+        }
+    }
 }
 
 /// A topmost window that covers the whole screen makes Windows push the taskbar down; after the
@@ -235,9 +242,9 @@ fn raise_topmost(window: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 fn raise_topmost(_window: &tauri::WebviewWindow) {}
 
-fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, height: u32) -> Result<(), String> {
+fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, height: u32, history: u32) -> Result<(), String> {
     close_window(app, "snip");
-    let window = WebviewWindowBuilder::new(app, "snip", WebviewUrl::App("index.html?mode=snip".into()))
+    let window = WebviewWindowBuilder::new(app, "snip", WebviewUrl::App(format!("index.html?mode=snip&history={history}").into()))
         .title("Keyviz Snip")
         .decorations(false)
         .resizable(false)
@@ -259,7 +266,7 @@ fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, heigh
 }
 
 #[tauri::command]
-pub async fn snip_start(app: AppHandle, dir: Option<String>) -> Result<(), String> {
+pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
         if is_open() {
             return Ok(());
@@ -276,7 +283,7 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>) -> Result<(), Strin
             }
         }
         ACTIVE.store(true, Ordering::Relaxed);
-        if let Err(error) = open_selection_window(&app, left, top, width, height) {
+        if let Err(error) = open_selection_window(&app, left, top, width, height, history.unwrap_or(10).clamp(1, 50)) {
             close_selection(&app);
             return Err(error);
         }

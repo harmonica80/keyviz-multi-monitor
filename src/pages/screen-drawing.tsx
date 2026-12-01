@@ -865,7 +865,10 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const startSnip = () => {
-    void invoke("snip_start", { dir: useDrawingToolbar.getState().saveDir || null }).catch((error) => {
+    void invoke("snip_start", {
+      dir: useDrawingToolbar.getState().saveDir || null,
+      history: useDrawingToolbar.getState().snipHistory,
+    }).catch((error) => {
       console.error(error);
       setOperationHint({ text: t(String(error)) });
     });

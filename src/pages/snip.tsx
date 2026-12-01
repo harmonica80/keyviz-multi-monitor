@@ -28,24 +28,31 @@ const HANDLES: { id: Handle; fx: number; fy: number; cursor: string }[] = [
 ];
 
 const MIN_SIZE = 4;
-const LAST_REGION_KEY = "keyviz-snip-last-region";
+const HISTORY_KEY = "keyviz-snip-history";
 
-/** The last region that was used, in image pixels, kept for the B key. */
+/** Past regions (image pixels), newest first, for the R key. */
 type LastRegion = { x: number; y: number; w: number; h: number };
-const loadLastRegion = (): LastRegion | null => {
+const validRegion = (value: LastRegion | null | undefined): value is LastRegion =>
+  !!value && [value.x, value.y, value.w, value.h].every((n) => Number.isFinite(n)) && value.w > 0 && value.h > 0;
+const historyLimit = (): number => {
+  const n = Number(new URLSearchParams(window.location.search).get("history"));
+  return Number.isFinite(n) && n >= 1 ? Math.min(50, Math.round(n)) : 10;
+};
+const loadHistory = (): LastRegion[] => {
   try {
-    const value = JSON.parse(localStorage.getItem(LAST_REGION_KEY) ?? "null");
-    if (value && [value.x, value.y, value.w, value.h].every((n) => Number.isFinite(n)) && value.w > 0 && value.h > 0) {
-      return value as LastRegion;
-    }
+    const value = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
+    if (Array.isArray(value)) return value.filter(validRegion).slice(0, historyLimit());
   } catch {
     // ignore unreadable data
   }
-  return null;
+  return [];
 };
 const saveLastRegion = (region: LastRegion) => {
   try {
-    localStorage.setItem(LAST_REGION_KEY, JSON.stringify(region));
+    const rest = loadHistory().filter(
+      (item) => !(item.x === region.x && item.y === region.y && item.w === region.w && item.h === region.h),
+    );
+    localStorage.setItem(HISTORY_KEY, JSON.stringify([region, ...rest].slice(0, historyLimit())));
   } catch {
     // remembering is optional
   }
@@ -81,6 +88,7 @@ export default function SnipPage() {
   const [busy, setBusy] = useState(false);
   const dragRef = useRef<Drag | null>(null);
   const imageRef = useRef<HTMLImageElement>(null);
+  const historyIndexRef = useRef(0);
 
   useEffect(() => {
     let url: string | null = null;
@@ -147,20 +155,27 @@ export default function SnipPage() {
         event.preventDefault();
         void run("copy");
       } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
-        // B: use the last region again (clamped to this screen layout).
+        // R: use the last region again; pressing R again steps back through older ones.
         event.preventDefault();
-        const last = loadLastRegion();
-        if (!last) {
+        const history = loadHistory();
+        if (history.length === 0) {
           setNotice({ text: t("No previous area yet"), error: true });
           return;
         }
+        const index = Math.min(historyIndexRef.current, history.length - 1);
+        if (historyIndexRef.current >= history.length) {
+          setNotice({ text: t("No older area"), error: true });
+        } else {
+          setNotice(null);
+        }
+        historyIndexRef.current = Math.min(index + 1, history.length);
+        const last = history[index];
         const k = scale();
         const maxW = window.innerWidth;
         const maxH = window.innerHeight;
         const x = clamp(last.x / k, 0, maxW);
         const y = clamp(last.y / k, 0, maxH);
         setRect({ x, y, w: Math.min(last.w / k, maxW - x), h: Math.min(last.h / k, maxH - y) });
-        setNotice(null);
       }
     };
     window.addEventListener("keydown", onKey);
@@ -275,7 +290,7 @@ export default function SnipPage() {
       `}</style>
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
-      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last area · Esc to cancel")}</div>}
+      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last / older area · Esc to cancel")}</div>}
       {rect && (
         <>
           <div className="snip-box" style={{ left: rect.x - 1, top: rect.y - 1, width: rect.w + 2, height: rect.h + 2 }} />
