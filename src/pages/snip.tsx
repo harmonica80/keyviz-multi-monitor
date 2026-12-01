@@ -28,35 +28,7 @@ const HANDLES: { id: Handle; fx: number; fy: number; cursor: string }[] = [
 ];
 
 const MIN_SIZE = 4;
-const HISTORY_KEY = "keyviz-snip-history";
-
-/** Past regions (image pixels), newest first, for the R key. */
-type LastRegion = { x: number; y: number; w: number; h: number };
-const validRegion = (value: LastRegion | null | undefined): value is LastRegion =>
-  !!value && [value.x, value.y, value.w, value.h].every((n) => Number.isFinite(n)) && value.w > 0 && value.h > 0;
-const historyLimit = (): number => {
-  const n = Number(new URLSearchParams(window.location.search).get("history"));
-  return Number.isFinite(n) && n >= 1 ? Math.min(50, Math.round(n)) : 10;
-};
-const loadHistory = (): LastRegion[] => {
-  try {
-    const value = JSON.parse(localStorage.getItem(HISTORY_KEY) ?? "[]");
-    if (Array.isArray(value)) return value.filter(validRegion).slice(0, historyLimit());
-  } catch {
-    // ignore unreadable data
-  }
-  return [];
-};
-const saveLastRegion = (region: LastRegion) => {
-  try {
-    const rest = loadHistory().filter(
-      (item) => !(item.x === region.x && item.y === region.y && item.w === region.w && item.h === region.h),
-    );
-    localStorage.setItem(HISTORY_KEY, JSON.stringify([region, ...rest].slice(0, historyLimit())));
-  } catch {
-    // remembering is optional
-  }
-};
+type HistoryInfo = { x: number; y: number; w: number; h: number };
 const TOOLBAR_W = 5 * 36 + 4 * 2 + 8 + 1;
 const TOOLBAR_H = 40;
 
@@ -92,6 +64,8 @@ export default function SnipPage() {
   // Capture history viewer: 0 = the frozen screen, n = capture_history_NN.webp (1 = newest).
   const [viewNumber, setViewNumber] = useState(0);
   const [viewUrl, setViewUrl] = useState<string | null>(null);
+  const [viewInfo, setViewInfo] = useState<HistoryInfo | null>(null);
+  const [viewNatural, setViewNatural] = useState<{ w: number; h: number } | null>(null);
   const viewNumberRef = useRef(0);
 
   useEffect(() => {
@@ -115,6 +89,8 @@ export default function SnipPage() {
     if (number <= 0) {
       viewNumberRef.current = 0;
       setViewNumber(0);
+      setViewInfo(null);
+      setViewNatural(null);
       setViewUrl((old) => {
         if (old) URL.revokeObjectURL(old);
         return null;
@@ -123,10 +99,15 @@ export default function SnipPage() {
       return;
     }
     try {
-      const buffer = await invoke<ArrayBuffer>("snip_history_image", { number });
+      const [buffer, info] = await Promise.all([
+        invoke<ArrayBuffer>("snip_history_image", { number }),
+        invoke<HistoryInfo>("snip_history_info", { number }),
+      ]);
       const url = URL.createObjectURL(new Blob([buffer], { type: "image/webp" }));
       viewNumberRef.current = number;
       setViewNumber(number);
+      setViewInfo(info);
+      setViewNatural(null);
       setViewUrl((old) => {
         if (old) URL.revokeObjectURL(old);
         return url;
@@ -137,6 +118,16 @@ export default function SnipPage() {
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
   }, []);
+
+  const historyAction = async (kind: "pin" | "copy") => {
+    if (viewNumber <= 0) return;
+    try {
+      await invoke("snip_history_action", { number: viewNumber, kind });
+      // the Rust side closes the window
+    } catch (error) {
+      setNotice({ text: t(String(error)), error: true });
+    }
+  };
 
   const cancel = useCallback(() => {
     void invoke("snip_cancel");
@@ -153,7 +144,6 @@ export default function SnipPage() {
       if (!rect || busy || rect.w < 1 || rect.h < 1) return;
       setBusy(true);
       const k = scale();
-      saveLastRegion({ x: rect.x * k, y: rect.y * k, w: rect.w * k, h: rect.h * k });
       try {
         const result = await invoke<{ path: string | null }>("snip_action", {
           kind,
@@ -193,25 +183,21 @@ export default function SnipPage() {
       } else if (event.key.toLowerCase() === "r" && !event.ctrlKey && !event.metaKey && !event.altKey) {
         // R: use the last region again; pressing R again steps back through older ones.
         event.preventDefault();
-        const history = loadHistory();
-        if (history.length === 0) {
-          setNotice({ text: t("No previous area yet"), error: true });
-          return;
-        }
-        const index = Math.min(historyIndexRef.current, history.length - 1);
-        if (historyIndexRef.current >= history.length) {
-          setNotice({ text: t("No older area"), error: true });
-        } else {
-          setNotice(null);
-        }
-        historyIndexRef.current = Math.min(index + 1, history.length);
-        const last = history[index];
-        const k = scale();
-        const maxW = window.innerWidth;
-        const maxH = window.innerHeight;
-        const x = clamp(last.x / k, 0, maxW);
-        const y = clamp(last.y / k, 0, maxH);
-        setRect({ x, y, w: Math.min(last.w / k, maxW - x), h: Math.min(last.h / k, maxH - y) });
+        const number = historyIndexRef.current + 1;
+        void invoke<HistoryInfo>("snip_history_info", { number })
+          .then((last) => {
+            historyIndexRef.current = number;
+            setNotice(null);
+            const k = scale();
+            const maxW = window.innerWidth;
+            const maxH = window.innerHeight;
+            const x = clamp(last.x / k, 0, maxW);
+            const y = clamp(last.y / k, 0, maxH);
+            setRect({ x, y, w: Math.min(last.w / k, maxW - x), h: Math.min(last.h / k, maxH - y) });
+          })
+          .catch(() => {
+            setNotice({ text: t(number === 1 ? "No previous area yet" : "No older area"), error: true });
+          });
       }
     };
     window.addEventListener("keydown", onKey);
@@ -228,7 +214,7 @@ export default function SnipPage() {
     }
     if (event.button !== 0 || busy) return;
     const target = event.target as HTMLElement;
-    if (target.closest("[data-snip-toolbar]")) return;
+    if (target.closest("[data-snip-toolbar]") || target.closest("[data-snip-history]")) return;
     const handle = target.closest<HTMLElement>("[data-handle]")?.dataset.handle as Handle | undefined;
     event.currentTarget.setPointerCapture(event.pointerId);
     const { clientX: x, clientY: y } = event;
@@ -311,8 +297,13 @@ export default function SnipPage() {
         html, body, #root { margin: 0; width: 100%; height: 100%; overflow: hidden; background: #000; }
         .snip-root { position: fixed; inset: 0; cursor: crosshair; user-select: none; -webkit-user-select: none; font-family: "Segoe UI", "Microsoft JhengHei", sans-serif; }
         .snip-root img { position: absolute; inset: 0; width: 100%; height: 100%; pointer-events: none; -webkit-user-drag: none; }
-        .snip-history { position: absolute; inset: 0; background: rgba(0,0,0,.78); display: grid; place-items: center; pointer-events: none; }
-        .snip-history img { position: static; width: auto; height: auto; max-width: 92vw; max-height: 86vh; box-shadow: 0 4px 24px rgba(0,0,0,.6); outline: 1px solid rgba(255,255,255,.4); }
+        .snip-history { position: absolute; inset: 0; background: rgba(0,0,0,.55); pointer-events: none; }
+        .snip-history-box { position: absolute; pointer-events: auto; cursor: default; outline: 2px solid #2b7cff; box-shadow: 0 4px 24px rgba(0,0,0,.6); }
+        .snip-history-box img { position: absolute; inset: 0; width: 100%; height: 100%; }
+        .snip-history-actions { position: absolute; top: 6px; right: 6px; display: none; gap: 2px; padding: 3px; background: #f7f7f7; border: 1px solid #2b7cff; box-shadow: 0 2px 8px rgba(0,0,0,.35); }
+        .snip-history-box:hover .snip-history-actions { display: flex; }
+        .snip-history-actions button { width: 34px; height: 32px; display: grid; place-items: center; background: transparent; border: 0; border-radius: 3px; color: #444; cursor: pointer; }
+        .snip-history-actions button:hover { background: #dbe8ff; color: #0b57d0; }
         .snip-history-label { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 6px 14px; color: #fff; background: rgba(30,30,30,.9); border-radius: 6px; font-size: 14px; white-space: nowrap; }
         .snip-dim { position: absolute; inset: 0; background: rgba(0,0,0,.45); pointer-events: none; }
         .snip-box { position: absolute; box-sizing: border-box; border: 2px solid #2b7cff; box-shadow: 0 0 0 100vmax rgba(0,0,0,.45); pointer-events: none; }
@@ -330,14 +321,42 @@ export default function SnipPage() {
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
       {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last / older area · , . browse past captures · Esc to cancel")}</div>}
-      {viewUrl && (
-        <div className="snip-history">
-          <img src={viewUrl} alt="" draggable={false} />
-          <div className="snip-history-label">
-            {t("Past capture {n} (, older · . newer)").replace("{n}", String(viewNumber))}
+      {viewUrl && viewInfo && (() => {
+        // Back at the original place; when the screen layout changed, centered instead.
+        const inside =
+          viewInfo.x >= 0 && viewInfo.y >= 0 &&
+          (viewInfo.x + viewInfo.w) / k <= viewW + 1 && (viewInfo.y + viewInfo.h) / k <= viewH + 1;
+        const cssW = viewInfo.w / k;
+        const cssH = viewInfo.h / k;
+        const fit = inside ? 1 : Math.min(1, (viewW * 0.92) / cssW, (viewH * 0.86) / cssH);
+        const boxW = cssW * fit;
+        const boxH = cssH * fit;
+        const boxLeft = inside ? viewInfo.x / k : (viewW - boxW) / 2;
+        const boxTop = inside ? viewInfo.y / k : (viewH - boxH) / 2;
+        return (
+          <div className="snip-history">
+            <div
+              className="snip-history-box"
+              data-snip-history
+              style={{ left: boxLeft, top: boxTop, width: boxW, height: boxH }}
+            >
+              <img src={viewUrl} alt="" draggable={false} onLoad={(event) => setViewNatural({ w: event.currentTarget.naturalWidth, h: event.currentTarget.naturalHeight })} />
+              <div className="snip-history-actions">
+                <button title={t("Pin as sticky note")} aria-label={t("Pin as sticky note")} onClick={() => void historyAction("pin")}>
+                  <Pin size={18} />
+                </button>
+                <button title={t("Copy image")} aria-label={t("Copy image")} onClick={() => void historyAction("copy")}>
+                  <Copy size={18} />
+                </button>
+              </div>
+            </div>
+            <div className="snip-history-label">
+              {t("Past capture {n} (, older · . newer)").replace("{n}", String(viewNumber))}
+              {viewNatural ? ` · ${viewNatural.w} × ${viewNatural.h} px` : ""}
+            </div>
           </div>
-        </div>
-      )}
+        );
+      })()}
       {rect && (
         <>
           <div className="snip-box" style={{ left: rect.x - 1, top: rect.y - 1, width: rect.w + 2, height: rect.h + 2 }} />

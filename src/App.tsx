@@ -12,6 +12,7 @@ const Visualization = lazy(() =>
 const Settings = lazy(() => import("./pages/settings"));
 const SnipPage = lazy(() => import("./pages/snip"));
 const PinNotePage = lazy(() => import("./pages/pin-note"));
+const ConfirmPage = lazy(() => import("./pages/confirm"));
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -42,10 +43,12 @@ class AppErrorBoundary extends Component<
 
 function App() {
   const mode = new URLSearchParams(window.location.search).get("mode");
-  if (mode === "snip" || mode === "pin") {
+  if (mode === "snip" || mode === "pin" || mode === "confirm") {
     return (
       <AppErrorBoundary>
-        <Suspense fallback={null}>{mode === "snip" ? <SnipPage /> : <PinNotePage />}</Suspense>
+        <Suspense fallback={null}>
+          {mode === "snip" ? <SnipPage /> : mode === "pin" ? <PinNotePage /> : <ConfirmPage />}
+        </Suspense>
       </AppErrorBoundary>
     );
   }

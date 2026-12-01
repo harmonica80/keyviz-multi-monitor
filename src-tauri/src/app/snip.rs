@@ -293,11 +293,14 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
         let (left, top, width, height) = overlay.snip_capture()?;
         if let Ok(mut slot) = SESSION.lock() {
             if let Some(session) = slot.as_mut() {
-                session.dir = dir;
+                session.dir = dir.clone();
             }
         }
         ACTIVE.store(true, Ordering::Relaxed);
         HISTORY_LIMIT.store(history.unwrap_or(10).clamp(1, 50), Ordering::Relaxed);
+        if let Ok(mut slot) = HISTORY_DIR.lock() {
+            *slot = dir.clone();
+        }
         if let Err(error) = open_selection_window(&app, left, top, width, height, history.unwrap_or(10).clamp(1, 50)) {
             close_selection(&app);
             return Err(error);
@@ -310,8 +313,24 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
 
 // ------------------------------------------------------------ capture history (webp files)
 
+/// Where a captured image came from (screen pixels), stored next to it as `capture_history_NN.json`.
+#[derive(Clone, Copy, Debug, Serialize, serde::Deserialize, PartialEq)]
+pub struct HistoryMeta {
+    pub left: i32,
+    pub top: i32,
+    pub width: u32,
+    pub height: u32,
+}
+
+/// The "default save location" setting in use by the open selection window.
+static HISTORY_DIR: Mutex<Option<String>> = Mutex::new(None);
+
 fn history_path(dir: &std::path::Path, number: u32) -> std::path::PathBuf {
     dir.join(format!("capture_history_{number:02}.webp"))
+}
+
+fn history_meta_path(dir: &std::path::Path, number: u32) -> std::path::PathBuf {
+    dir.join(format!("capture_history_{number:02}.json"))
 }
 
 fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
@@ -325,24 +344,53 @@ fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> 
     Ok(out)
 }
 
-/// Stores a new capture as `capture_history_01.webp`; older ones move up by one number
-/// (02, 03, ...) and anything beyond `limit` is deleted.
-fn history_push(dir: &std::path::Path, limit: u32, width: u32, height: u32, rgba: &[u8]) -> Result<(), String> {
+fn decode_webp(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
+    let mut decoder = image_webp::WebPDecoder::new(std::io::Cursor::new(bytes)).map_err(|e| e.to_string())?;
+    let (width, height) = decoder.dimensions();
+    let size = decoder.output_buffer_size().ok_or("The image is too large")?;
+    let mut buffer = vec![0u8; size];
+    decoder.read_image(&mut buffer).map_err(|e| e.to_string())?;
+    if decoder.has_alpha() {
+        return Ok((width, height, buffer));
+    }
+    let mut rgba = Vec::with_capacity(buffer.len() / 3 * 4);
+    for pixel in buffer.chunks_exact(3) {
+        rgba.extend_from_slice(&[pixel[0], pixel[1], pixel[2], 255]);
+    }
+    Ok((width, height, rgba))
+}
+
+/// Stores a new capture as `capture_history_01.webp` (+ `.json` with its position); older ones
+/// move up by one number (02, 03, ...) and anything beyond `limit` is deleted.
+fn history_push(
+    dir: &std::path::Path,
+    limit: u32,
+    meta: HistoryMeta,
+    rgba: &[u8],
+) -> Result<(), String> {
     let limit = limit.clamp(1, 50);
-    let bytes = encode_webp(width, height, rgba)?;
+    let bytes = encode_webp(meta.width, meta.height, rgba)?;
     let _guard = HISTORY_LOCK.lock().map_err(|e| e.to_string())?;
     std::fs::create_dir_all(dir).map_err(|e| e.to_string())?;
     // Delete numbers beyond the limit (the limit may have been lowered), then shift up.
     for number in limit..=50 {
         let _ = std::fs::remove_file(history_path(dir, number));
+        let _ = std::fs::remove_file(history_meta_path(dir, number));
     }
     for number in (1..limit).rev() {
-        let from = history_path(dir, number);
-        if from.exists() {
-            let _ = std::fs::rename(&from, history_path(dir, number + 1));
+        for (from, to) in [
+            (history_path(dir, number), history_path(dir, number + 1)),
+            (history_meta_path(dir, number), history_meta_path(dir, number + 1)),
+        ] {
+            if from.exists() {
+                let _ = std::fs::remove_file(&to);
+                let _ = std::fs::rename(&from, &to);
+            }
         }
     }
-    std::fs::write(history_path(dir, 1), bytes).map_err(|e| e.to_string())
+    std::fs::write(history_path(dir, 1), bytes).map_err(|e| e.to_string())?;
+    let json = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
+    std::fs::write(history_meta_path(dir, 1), json).map_err(|e| e.to_string())
 }
 
 fn history_read(dir: &std::path::Path, limit: u32, number: u32) -> Result<Vec<u8>, String> {
@@ -353,17 +401,40 @@ fn history_read(dir: &std::path::Path, limit: u32, number: u32) -> Result<Vec<u8
     std::fs::read(history_path(dir, number)).map_err(|_| "No older capture".to_string())
 }
 
-fn history_dir(app: &AppHandle) -> std::path::PathBuf {
-    use tauri::Manager as _;
-    app.path().download_dir().unwrap_or_else(|_| std::env::temp_dir())
+fn history_meta(dir: &std::path::Path, limit: u32, number: u32) -> Result<HistoryMeta, String> {
+    if number < 1 || number > limit.clamp(1, 50) {
+        return Err("No older capture".into());
+    }
+    let _guard = HISTORY_LOCK.lock().map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(history_meta_path(dir, number)).map_err(|_| "No older capture".to_string())?;
+    serde_json::from_slice(&bytes).map_err(|_| "No older capture".to_string())
 }
 
-/// Keeps a copy of a captured region in the Downloads folder without delaying the action.
-fn remember_capture(app: &AppHandle, width: u32, height: u32, rgba: Vec<u8>) {
+/// True when the folder holds any capture history file.
+pub fn history_exists(dir: &std::path::Path) -> bool {
+    (1..=50).any(|number| history_path(dir, number).exists() || history_meta_path(dir, number).exists())
+}
+
+/// Deletes every `capture_history_NN.webp` / `.json` in the folder.
+pub fn history_clear(dir: &std::path::Path) {
+    let _guard = HISTORY_LOCK.lock();
+    for number in 1..=99 {
+        let _ = std::fs::remove_file(history_path(dir, number));
+        let _ = std::fs::remove_file(history_meta_path(dir, number));
+    }
+}
+
+fn history_dir(app: &AppHandle) -> std::path::PathBuf {
+    let configured = HISTORY_DIR.lock().ok().and_then(|slot| slot.clone());
+    export_io::export_directory(app, configured.as_deref())
+}
+
+/// Keeps a copy of a captured region in the save folder without delaying the action.
+fn remember_capture(app: &AppHandle, meta: HistoryMeta, rgba: Vec<u8>) {
     let dir = history_dir(app);
     let limit = HISTORY_LIMIT.load(Ordering::Relaxed);
     std::thread::spawn(move || {
-        if let Err(error) = history_push(&dir, limit, width, height, &rgba) {
+        if let Err(error) = history_push(&dir, limit, meta, &rgba) {
             crate::app::diagnostics::record_event(format!("Could not keep the capture history: {error}"));
         }
     });
@@ -373,6 +444,52 @@ fn remember_capture(app: &AppHandle, width: u32, height: u32, rgba: Vec<u8>) {
 #[tauri::command]
 pub fn snip_history_image(app: AppHandle, number: u32) -> Result<Response, String> {
     history_read(&history_dir(&app), HISTORY_LIMIT.load(Ordering::Relaxed), number).map(Response::new)
+}
+
+/// Where history image `number` was captured, in pixels of the frozen screen now shown (can lie
+/// outside it when the screen layout changed).
+#[derive(Serialize)]
+pub struct HistoryInfo {
+    pub x: i64,
+    pub y: i64,
+    pub w: u32,
+    pub h: u32,
+}
+
+#[tauri::command]
+pub fn snip_history_info(app: AppHandle, number: u32) -> Result<HistoryInfo, String> {
+    let meta = history_meta(&history_dir(&app), HISTORY_LIMIT.load(Ordering::Relaxed), number)?;
+    let (left, top) = with_session(|session| Ok((session.left, session.top)))?;
+    Ok(HistoryInfo {
+        x: i64::from(meta.left) - i64::from(left),
+        y: i64::from(meta.top) - i64::from(top),
+        w: meta.width,
+        h: meta.height,
+    })
+}
+
+/// Pins or copies a past capture ("pin" | "copy") and closes the selection window.
+#[tauri::command]
+pub async fn snip_history_action(app: AppHandle, number: u32, kind: String) -> Result<(), String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let dir = history_dir(&app);
+        let limit = HISTORY_LIMIT.load(Ordering::Relaxed);
+        let bytes = history_read(&dir, limit, number)?;
+        let (width, height, rgba) = decode_webp(&bytes)?;
+        match kind.as_str() {
+            "copy" => copy_rgba(width, height, rgba)?,
+            "pin" => {
+                let meta = history_meta(&dir, limit, number)?;
+                let save_dir = HISTORY_DIR.lock().ok().and_then(|slot| slot.clone());
+                create_note(&app, meta.left, meta.top, width, height, rgba, save_dir)?;
+            }
+            _ => return Err("Unknown snip action".into()),
+        }
+        close_selection(&app);
+        Ok(())
+    })
+    .await
+    .map_err(|e| e.to_string())?
 }
 
 /// The frozen screen (PNG) for the selection window to show.
@@ -404,7 +521,7 @@ pub async fn snip_action(app: AppHandle, kind: String, x: f64, y: f64, w: f64, h
         match kind.as_str() {
             "png" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
-                remember_capture(&app, region.w, region.h, rgba.clone());
+                remember_capture(&app, HistoryMeta { left: left + region.x as i32, top: top + region.y as i32, width: region.w, height: region.h }, rgba.clone());
                 let path = save_png(&app, dir.as_deref(), region.w, region.h, &rgba)?;
                 Ok(SnipResult { path: Some(path) })
             }
@@ -416,14 +533,14 @@ pub async fn snip_action(app: AppHandle, kind: String, x: f64, y: f64, w: f64, h
             }
             "copy" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
-                remember_capture(&app, region.w, region.h, rgba.clone());
+                remember_capture(&app, HistoryMeta { left: left + region.x as i32, top: top + region.y as i32, width: region.w, height: region.h }, rgba.clone());
                 copy_rgba(region.w, region.h, rgba)?;
                 close_selection(&app);
                 Ok(SnipResult { path: None })
             }
             "pin" => {
                 let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
-                remember_capture(&app, region.w, region.h, rgba.clone());
+                remember_capture(&app, HistoryMeta { left: left + region.x as i32, top: top + region.y as i32, width: region.w, height: region.h }, rgba.clone());
                 create_note(&app, left + region.x as i32, top + region.y as i32, region.w, region.h, rgba, dir)?;
                 close_selection(&app);
                 Ok(SnipResult { path: None })
@@ -598,16 +715,23 @@ mod tests {
         let dir = std::env::temp_dir().join(format!("keyviz-history-{}", std::process::id()));
         let _ = std::fs::remove_dir_all(&dir);
         for shade in 1..=4u8 {
-            history_push(&dir, 3, 1, 1, &[shade, 0, 0, 255]).unwrap();
+            history_push(&dir, 3, HistoryMeta { left: i32::from(shade), top: 0, width: 1, height: 1 }, &[shade, 0, 0, 255]).unwrap();
         }
         assert!(history_path(&dir, 3).exists());
         assert!(!history_path(&dir, 4).exists());
         assert!(history_read(&dir, 3, 1).is_ok());
+        assert_eq!(history_meta(&dir, 3, 1).unwrap().left, 4);
+        assert_eq!(history_meta(&dir, 3, 3).unwrap().left, 2);
         assert!(history_read(&dir, 3, 4).is_err());
+        let (w, h, rgba) = decode_webp(&history_read(&dir, 3, 1).unwrap()).unwrap();
+        assert_eq!((w, h, rgba.len()), (1, 1, 4));
+        assert!(history_exists(&dir));
         assert!(history_read(&dir, 3, 0).is_err());
         // Lowering the limit removes the older files.
-        history_push(&dir, 2, 1, 1, &[9, 0, 0, 255]).unwrap();
+        history_push(&dir, 2, HistoryMeta { left: 9, top: 0, width: 1, height: 1 }, &[9, 0, 0, 255]).unwrap();
         assert!(!history_path(&dir, 3).exists());
+        history_clear(&dir);
+        assert!(!history_exists(&dir));
         let _ = std::fs::remove_dir_all(&dir);
     }
 

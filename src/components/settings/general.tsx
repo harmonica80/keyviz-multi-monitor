@@ -42,6 +42,8 @@ export const GeneralSettings = () => {
 
     const zoomPanMode = useDrawingToolbar(state => state.zoomPanMode);
     const setZoomPanMode = useDrawingToolbar(state => state.setZoomPanMode);
+    const askClearOnExit = useDrawingToolbar(state => state.askClearOnExit);
+    const setAskClearOnExit = useDrawingToolbar(state => state.setAskClearOnExit);
     const direction = useKeyStyle(state => state.appearance.flexDirection);
     const setAppearance = useKeyStyle(state => state.setAppearance);
 
@@ -178,6 +180,22 @@ export const GeneralSettings = () => {
                     invoke('set_toggle_shortcut', { shortcut });
                 }} />
             </ItemContent>
+        </Item>
+
+        <Item variant="muted">
+            <ItemContent>
+                <ItemTitle>{t("Ask to clear the screenshot history on quit")}</ItemTitle>
+                <ItemDescription>
+                    {t("When quitting Keyviz, ask whether to clear the screenshot history records and image files. When off, the choice you made in the dialog (clear or keep) is applied automatically.")}
+                </ItemDescription>
+            </ItemContent>
+            <ItemActions>
+                <Switch
+                    aria-label={t("Ask to clear the screenshot history on quit")}
+                    checked={askClearOnExit}
+                    onCheckedChange={setAskClearOnExit}
+                />
+            </ItemActions>
         </Item>
 
         <Item variant="muted">

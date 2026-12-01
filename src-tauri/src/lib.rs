@@ -1307,7 +1307,7 @@ pub fn run() {
                     // app.exit runs the normal Tauri shutdown path, which lets
                     // plugins (e.g. the settings store) flush before the
                     // process ends; std::process::exit would skip all of it.
-                    "quit" => app.exit(0),
+                    "quit" => app::confirm::request_quit(&app),
                     _ => println!("um... what?"),
                 })
                 .build(app);
@@ -1349,7 +1349,7 @@ pub fn run() {
                     };
 
                     if choice == IDYES {
-                        window.app_handle().exit(0);
+                        app::confirm::request_quit(window.app_handle());
                     } else if choice == IDNO {
                         let _ = window.hide();
                         let _ = window
@@ -1369,6 +1369,10 @@ pub fn run() {
         })
         .invoke_handler(tauri::generate_handler![
             log,
+            app::confirm::confirm_dialog,
+            app::confirm::confirm_dialog_info,
+            app::confirm::confirm_dialog_answer,
+            app::confirm::set_exit_prefs,
             app::snip::snip_start,
             app::snip::snip_get_image,
             app::snip::snip_cancel,
@@ -1377,6 +1381,8 @@ pub fn run() {
             app::snip::snip_note_close,
             app::snip::snip_note_close_all,
             app::snip::snip_history_image,
+            app::snip::snip_history_info,
+            app::snip::snip_history_action,
             app::snip::snip_note_copy,
             app::snip::snip_note_save,
             app::snip::snip_note_drag,

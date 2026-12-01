@@ -1,4 +1,5 @@
 pub mod commands;
+pub mod confirm;
 pub mod diagnostics;
 pub mod event;
 pub mod export_io;

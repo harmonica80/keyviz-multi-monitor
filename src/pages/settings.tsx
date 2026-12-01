@@ -115,6 +115,39 @@ const Settings = () => {
         };
     }, []);
 
+    // Dialogs ask "don't show again" in other windows / the backend; keep the stored settings in step.
+    useEffect(() => {
+        const offSave = listen<boolean>("save-dialog-pref", (event) => {
+            useDrawingToolbar.getState().setShowSaveDialog(event.payload);
+        });
+        const offExit = listen<{ ask: boolean; clear: boolean }>("exit-prefs", (event) => {
+            useDrawingToolbar.getState().setAskClearOnExit(event.payload.ask);
+            useDrawingToolbar.getState().setClearOnExit(event.payload.clear);
+        });
+        return () => {
+            void offSave.then((fn) => fn());
+            void offExit.then((fn) => fn());
+        };
+    }, []);
+
+    // The backend runs the quit flow: tell it the settings and the (translated) dialog texts.
+    const askClearOnExit = useDrawingToolbar((state) => state.askClearOnExit);
+    const clearOnExit = useDrawingToolbar((state) => state.clearOnExit);
+    const exitSaveDir = useDrawingToolbar((state) => state.saveDir);
+    useEffect(() => {
+        invoke("set_exit_prefs", {
+            ask: askClearOnExit,
+            clear: clearOnExit,
+            dir: exitSaveDir || null,
+            title: t("Quit Keyviz"),
+            message: t("Clear the screenshot history records and image files?"),
+            checkbox: t("Don't show this again"),
+            clearLabel: t("Clear"),
+            keepLabel: t("Keep"),
+        }).catch(console.error);
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, [askClearOnExit, clearOnExit, exitSaveDir, locale]);
+
     useEffect(() => {
         document.documentElement.lang = locale;
         invoke("set_tray_locale", { locale }).catch((error) => {

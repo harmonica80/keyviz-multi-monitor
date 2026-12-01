@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59 → v1.0.60）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59 → v1.0.60 → v1.0.61）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -290,3 +290,11 @@
 - `snip.rs`：新增 `history_push`（寫 `capture_history_01.webp`，舊檔 NN→NN+1，超過 `limit` 刪除，`HISTORY_LOCK` 保護）、`history_read`、`remember_capture`（`snip_action` 的 png／copy／pin 都會在背景執行緒存一份；json 不存）、命令 `snip_history_image(number)`（`lib.rs` 已註冊）。資料夾固定為系統「下載」（`app.path().download_dir()`），不跟「預設儲存位置」設定。上限 `HISTORY_LIMIT` 由 `snip_start` 的 `history` 參數設定（1–50，預設 10）。WebP 以新增依賴 `image-webp 0.2`（無損）編碼；單元測試 `capture_history_keeps_newest_first_and_limit`。
 - `snip.tsx`：逗號／句號（`event.key` 或 `event.code`）切換 `viewNumber`（0＝凍結畫面，n＝第 n 張歷史），歷史影像以 `.snip-history` 蓋層置中顯示（不攔截滑鼠，仍可框選）；沒有更早的會顯示「沒有更早的截圖了」。
 - 說明文字：i18n 英文鍵與中文已更新（設定頁說明、工具列按鈕提示、框選提示）。
+
+## v1.0.61（測試版）：歷史截圖位置、結束清除、儲存提醒開關
+
+- 歷史資料夾：`snip.rs` 的 `HISTORY_DIR`（`snip_start` 傳入的 `dir`）→ `export_directory`。每張影像旁新增 `capture_history_NN.json`（`HistoryMeta{left,top,width,height}`，螢幕座標），與 webp 一起平移／刪除。新命令 `snip_history_info`（回傳相對於目前凍結畫面的像素位置）、`snip_history_action`（pin／copy，解碼 webp 後不再寫入歷史）。R 鍵改用 `snip_history_info(n)`，不再使用 localStorage `keyviz-snip-history`（因此「存成 JSON」不再記錄範圍）。位置超出目前畫面時前端置中縮放。
+- 新增 `confirm.rs`：自製確認視窗（`mode=confirm`，`src/pages/confirm.tsx`；命令 `confirm_dialog` / `confirm_dialog_info` / `confirm_dialog_answer`），因為外掛對話框沒有核取方塊；按 X 視為第二個按鈕。結束流程 `request_quit`（系統匣 quit 與設定視窗關閉選「是」）：有歷史檔才詢問；勾選「不再顯示」時由後端 emit `exit-prefs`，設定視窗（唯一寫入者）更新 `askClearOnExit`/`clearOnExit` 並等 1.5 秒讓 store 存檔。設定視窗以 `set_exit_prefs` 把設定與已翻譯文字推給後端。
+- 儲存提醒：`screen-drawing.tsx` `saveScreen` 改用 `confirm_dialog`；勾選後 emit `save-dialog-pref`，設定視窗接收並寫入 `showSaveDialog`（store 同步到其他視窗）。關閉時以 `setOperationHint` 顯示「已儲存: 檔名」。
+- 設定頁：一般（`askClearOnExit` 開關，位於顯示／隱藏快速鍵與螢幕繪圖快速鍵之間）、繪圖工具列（`showSaveDialog` 開關，位於截圖範圍歷史記錄之後）。
+- 未實機驗證：自製視窗在系統匣觸發時的焦點／置頂行為、結束時 store 是否來得及存檔。

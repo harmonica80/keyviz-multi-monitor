@@ -18,7 +18,7 @@ import {
 import { useKeyEvent } from "@/stores/key_event";
 import { listenForUpdates } from "@/stores/sync";
 import { invoke } from "@tauri-apps/api/core";
-import { listen } from "@tauri-apps/api/event";
+import { emit, listen } from "@tauri-apps/api/event";
 import { ask, message, open as openFileDialog } from "@tauri-apps/plugin-dialog";
 import { availableMonitors, currentMonitor, cursorPosition, getCurrentWindow } from "@tauri-apps/api/window";
 import { toolbarLimit } from "@/lib/toolbar-layout";
@@ -818,12 +818,23 @@ export default function ScreenDrawing() {
       }
       const lines = [`${t("Folder")}: ${folder}`, ...paths.map((path) => `${t("File")}: ${splitPath(path).name}`)];
       if (result.closed) lines.push("", t("The original file was overwritten and closed. You are back to normal desktop use."));
-      const openFolder = await ask(lines.join("\n"), {
+      if (!useDrawingToolbar.getState().showSaveDialog) {
+        // "Don't show again": just save, with a short hint instead of the dialog.
+        setOperationHint({ text: `${t("Saved")}: ${splitPath(paths[0]).name}` });
+        return;
+      }
+      const answer = await invoke<{ ok: boolean; checked: boolean }>("confirm_dialog", {
         title: t("Saved successfully"),
-        kind: "info",
+        message: lines.join("\n"),
+        checkbox: t("Don't show this again"),
         okLabel: t("Open Folder"),
         cancelLabel: t("Close"),
       });
+      if (answer.checked) {
+        useDrawingToolbar.getState().setShowSaveDialog(false);
+        void emit("save-dialog-pref", false);
+      }
+      const openFolder = answer.ok;
       if (openFolder) await invoke("reveal_in_explorer", { path: paths[0] });
     } catch (error) {
       console.error(error);

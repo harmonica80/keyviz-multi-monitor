@@ -79,6 +79,15 @@ interface DrawingToolbarState {
   radialShortcut: string[];
   /** Folder for saved PNG / JSON files; empty means the Downloads folder. */
   saveDir: string;
+  /** Show the "Saved successfully" dialog after saving the screen as PNG / JSON. */
+  showSaveDialog: boolean;
+  setShowSaveDialog: (show: boolean) => void;
+  /** Ask on quit whether to clear the screenshot history (records and image files). */
+  askClearOnExit: boolean;
+  setAskClearOnExit: (ask: boolean) => void;
+  /** What happens on quit when it is not asked: clear the screenshot history or keep it. */
+  clearOnExit: boolean;
+  setClearOnExit: (clear: boolean) => void;
   /** Number of past snip regions remembered for the R key. */
   snipHistory: number;
   setSnipHistory: (count: number) => void;
@@ -185,6 +194,12 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
   (set) => ({
     radialShortcut: [],
     saveDir: "",
+    showSaveDialog: true,
+    setShowSaveDialog: (show) => set({ showSaveDialog: show !== false }),
+    askClearOnExit: true,
+    setAskClearOnExit: (ask) => set({ askClearOnExit: ask !== false }),
+    clearOnExit: false,
+    setClearOnExit: (clear) => set({ clearOnExit: clear === true }),
     snipHistory: DEFAULT_SNIP_HISTORY,
     setSnipHistory: (count) => set({ snipHistory: normalizeSnipHistory(count) }),
     radialRightClick: true,
@@ -267,6 +282,9 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           radialShortcut: normalizeRadialShortcut(state.radialShortcut),
           saveDir: normalizeSaveDir(state.saveDir),
           snipHistory: normalizeSnipHistory(state.snipHistory),
+          showSaveDialog: state.showSaveDialog !== false,
+          askClearOnExit: state.askClearOnExit !== false,
+          clearOnExit: state.clearOnExit === true,
           radialRightClick: normalizeRadialRightClick(state.radialRightClick),
           radialStyle: normalizeRadialStyle(state.radialStyle),
           radialColors: normalizeRadialColors(state.radialColors),
@@ -298,6 +316,9 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           radialShortcut: normalizeRadialShortcut(state.radialShortcut),
           saveDir: normalizeSaveDir(state.saveDir),
           snipHistory: normalizeSnipHistory(state.snipHistory),
+          showSaveDialog: state.showSaveDialog !== false,
+          askClearOnExit: state.askClearOnExit !== false,
+          clearOnExit: state.clearOnExit === true,
           radialRightClick: normalizeRadialRightClick(state.radialRightClick),
           radialStyle: normalizeRadialStyle(state.radialStyle),
           radialColors: normalizeRadialColors(state.radialColors),

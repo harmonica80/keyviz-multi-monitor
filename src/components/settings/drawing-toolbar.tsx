@@ -54,6 +54,8 @@ export const DrawingToolbarSettings = () => {
   const setSaveDir = useDrawingToolbar((state) => state.setSaveDir);
   const snipHistory = useDrawingToolbar((state) => state.snipHistory);
   const setSnipHistory = useDrawingToolbar((state) => state.setSnipHistory);
+  const showSaveDialog = useDrawingToolbar((state) => state.showSaveDialog);
+  const setShowSaveDialog = useDrawingToolbar((state) => state.setShowSaveDialog);
   const [effectiveSaveDir, setEffectiveSaveDir] = useState("");
   const radialRightClick = useDrawingToolbar((state) => state.radialRightClick);
   const setRadialRightClick = useDrawingToolbar((state) => state.setRadialRightClick);
@@ -242,7 +244,7 @@ export const DrawingToolbarSettings = () => {
       <Item variant="muted">
         <ItemContent>
           <ItemTitle>{t("Screenshot Area History")}</ItemTitle>
-          <ItemDescription>{t("How many past screenshot areas and captured images are remembered. Images are kept in the Downloads folder as capture_history_01.webp, 02, 03... (01 is the newest). In the screenshot window, press R to reuse the last area (keep pressing for older ones); press , to show the previous captured image and . to show the next.")}</ItemDescription>
+          <ItemDescription>{t("How many past screenshot areas and captured images are remembered. Images are kept in the default save location as capture_history_01.webp, 02, 03... (01 is the newest). In the screenshot window, press R to reuse the last area (keep pressing for older ones); press , to show the previous captured image and . to show the next.")}</ItemDescription>
           <div className="mt-2 flex items-center gap-2">
             <input
               type="number"
@@ -256,6 +258,20 @@ export const DrawingToolbarSettings = () => {
             <span className="text-sm text-muted-foreground">{t("times (1-50, default 10)")}</span>
           </div>
         </ItemContent>
+      </Item>
+
+      <Item variant="muted">
+        <ItemContent>
+          <ItemTitle>{t("Show a reminder after saving the screen")}</ItemTitle>
+          <ItemDescription>{t("Show the \"Saved successfully\" dialog after saving the current screen as PNG or JSON. When off, the file is saved automatically without any message.")}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Switch
+            aria-label={t("Show a reminder after saving the screen")}
+            checked={showSaveDialog}
+            onCheckedChange={setShowSaveDialog}
+          />
+        </ItemActions>
       </Item>
 
       <h2 className="text-lg font-semibold">{t("Drawing Theme")}</h2>
