@@ -305,6 +305,8 @@
 - 截圖提示位置：`snip.rs` 新增 `cursor_monitor_rect()`（`GetCursorPos`+`MonitorFromPoint`，非 Windows 回傳 None），`open_selection_window` 把該螢幕相對截圖視窗的位置以 `&hint=x,y,w,h` 傳給 `snip.tsx`；提示在該螢幕右上角（最寬 360px、自動換行），通知與歷史截圖說明在右下角。`snip_start` 的 `history` 參數目前僅用於寫入上限（`HISTORY_LIMIT`），網址不再帶 `history`。
 - 位置記錄：改為單一 `capture_history.json`（`Vec<HistoryMeta>`，最新在前，`history_push` 更新並截到 limit；`history_meta(n)` 取第 n 筆；清除時一併刪除）。限制：記錄以順序對應 `capture_history_NN.webp`，若使用者手動刪除或改名其中的 webp，位置可能對不上。
 
-## v1.0.63（測試版）：「存成 JSON」也記入歷史截圖
+## v1.0.63（正式版）：「存成 JSON」也記入歷史截圖
 
 - `snip.rs` `snip_action` 的 `"json"` 分支新增 `remember_capture`（與 png／copy／pin 相同，影像為 `region_rgba`）。
+
+- 已發佈為正式版 v1.0.63（含 v1.0.60～v1.0.62；main fast-forward，workflow_dispatch release_tag=v1.0.63）。
