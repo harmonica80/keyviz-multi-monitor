@@ -256,9 +256,40 @@ fn raise_topmost(window: &tauri::WebviewWindow) {
 #[cfg(not(target_os = "windows"))]
 fn raise_topmost(_window: &tauri::WebviewWindow) {}
 
-fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, height: u32, history: u32) -> Result<(), String> {
+/// The monitor under the mouse pointer (where the toolbar button was pressed) as
+/// `(x, y, width, height)` in screen pixels; `None` when it cannot be found.
+#[cfg(target_os = "windows")]
+fn cursor_monitor_rect() -> Option<(i32, i32, i32, i32)> {
+    use windows::Win32::Foundation::POINT;
+    use windows::Win32::Graphics::Gdi::{GetMonitorInfoW, MonitorFromPoint, MONITORINFO, MONITOR_DEFAULTTONEAREST};
+    use windows::Win32::UI::WindowsAndMessaging::GetCursorPos;
+    unsafe {
+        let mut point = POINT::default();
+        if !GetCursorPos(&mut point).as_bool() {
+            return None;
+        }
+        let monitor = MonitorFromPoint(point, MONITOR_DEFAULTTONEAREST);
+        let mut info = MONITORINFO { cbSize: std::mem::size_of::<MONITORINFO>() as u32, ..Default::default() };
+        if !GetMonitorInfoW(monitor, &mut info).as_bool() {
+            return None;
+        }
+        let r = info.rcMonitor;
+        Some((r.left, r.top, r.right - r.left, r.bottom - r.top))
+    }
+}
+
+#[cfg(not(target_os = "windows"))]
+fn cursor_monitor_rect() -> Option<(i32, i32, i32, i32)> {
+    None
+}
+
+fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, height: u32) -> Result<(), String> {
+    // The hint text goes into a corner of this monitor (relative to the selection window).
+    let hint = cursor_monitor_rect()
+        .map(|(x, y, w, h)| format!("&hint={},{},{},{}", x - left, y - top, w, h))
+        .unwrap_or_default();
     close_window(app, "snip");
-    let window = WebviewWindowBuilder::new(app, "snip", WebviewUrl::App(format!("index.html?mode=snip&history={history}").into()))
+    let window = WebviewWindowBuilder::new(app, "snip", WebviewUrl::App(format!("index.html?mode=snip{hint}").into()))
         .title("Keyviz Snip")
         .decorations(false)
         .resizable(false)
@@ -301,7 +332,7 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
         if let Ok(mut slot) = HISTORY_DIR.lock() {
             *slot = dir.clone();
         }
-        if let Err(error) = open_selection_window(&app, left, top, width, height, history.unwrap_or(10).clamp(1, 50)) {
+        if let Err(error) = open_selection_window(&app, left, top, width, height) {
             close_selection(&app);
             return Err(error);
         }
@@ -329,8 +360,16 @@ fn history_path(dir: &std::path::Path, number: u32) -> std::path::PathBuf {
     dir.join(format!("capture_history_{number:02}.webp"))
 }
 
-fn history_meta_path(dir: &std::path::Path, number: u32) -> std::path::PathBuf {
-    dir.join(format!("capture_history_{number:02}.json"))
+/// One file for the positions of all history images (newest first).
+fn history_index_path(dir: &std::path::Path) -> std::path::PathBuf {
+    dir.join("capture_history.json")
+}
+
+fn read_index(dir: &std::path::Path) -> Vec<HistoryMeta> {
+    std::fs::read(history_index_path(dir))
+        .ok()
+        .and_then(|bytes| serde_json::from_slice(&bytes).ok())
+        .unwrap_or_default()
 }
 
 fn encode_webp(width: u32, height: u32, rgba: &[u8]) -> Result<Vec<u8>, String> {
@@ -360,8 +399,9 @@ fn decode_webp(bytes: &[u8]) -> Result<(u32, u32, Vec<u8>), String> {
     Ok((width, height, rgba))
 }
 
-/// Stores a new capture as `capture_history_01.webp` (+ `.json` with its position); older ones
-/// move up by one number (02, 03, ...) and anything beyond `limit` is deleted.
+/// Stores a new capture as `capture_history_01.webp`; older ones move up by one number
+/// (02, 03, ...), anything beyond `limit` is deleted, and `capture_history.json` (one file for
+/// all positions, newest first) is updated.
 fn history_push(
     dir: &std::path::Path,
     limit: u32,
@@ -375,22 +415,21 @@ fn history_push(
     // Delete numbers beyond the limit (the limit may have been lowered), then shift up.
     for number in limit..=50 {
         let _ = std::fs::remove_file(history_path(dir, number));
-        let _ = std::fs::remove_file(history_meta_path(dir, number));
     }
     for number in (1..limit).rev() {
-        for (from, to) in [
-            (history_path(dir, number), history_path(dir, number + 1)),
-            (history_meta_path(dir, number), history_meta_path(dir, number + 1)),
-        ] {
-            if from.exists() {
-                let _ = std::fs::remove_file(&to);
-                let _ = std::fs::rename(&from, &to);
-            }
+        let from = history_path(dir, number);
+        if from.exists() {
+            let to = history_path(dir, number + 1);
+            let _ = std::fs::remove_file(&to);
+            let _ = std::fs::rename(&from, &to);
         }
     }
     std::fs::write(history_path(dir, 1), bytes).map_err(|e| e.to_string())?;
-    let json = serde_json::to_vec(&meta).map_err(|e| e.to_string())?;
-    std::fs::write(history_meta_path(dir, 1), json).map_err(|e| e.to_string())
+    let mut index = read_index(dir);
+    index.insert(0, meta);
+    index.truncate(limit as usize);
+    let json = serde_json::to_vec(&index).map_err(|e| e.to_string())?;
+    std::fs::write(history_index_path(dir), json).map_err(|e| e.to_string())
 }
 
 fn history_read(dir: &std::path::Path, limit: u32, number: u32) -> Result<Vec<u8>, String> {
@@ -406,13 +445,12 @@ fn history_meta(dir: &std::path::Path, limit: u32, number: u32) -> Result<Histor
         return Err("No older capture".into());
     }
     let _guard = HISTORY_LOCK.lock().map_err(|e| e.to_string())?;
-    let bytes = std::fs::read(history_meta_path(dir, number)).map_err(|_| "No older capture".to_string())?;
-    serde_json::from_slice(&bytes).map_err(|_| "No older capture".to_string())
+    read_index(dir).get(number as usize - 1).copied().ok_or_else(|| "No older capture".to_string())
 }
 
 /// True when the folder holds any capture history file.
 pub fn history_exists(dir: &std::path::Path) -> bool {
-    (1..=50).any(|number| history_path(dir, number).exists() || history_meta_path(dir, number).exists())
+    history_index_path(dir).exists() || (1..=50).any(|number| history_path(dir, number).exists())
 }
 
 /// Deletes every `capture_history_NN.webp` / `.json` in the folder.
@@ -420,8 +458,8 @@ pub fn history_clear(dir: &std::path::Path) {
     let _guard = HISTORY_LOCK.lock();
     for number in 1..=99 {
         let _ = std::fs::remove_file(history_path(dir, number));
-        let _ = std::fs::remove_file(history_meta_path(dir, number));
     }
+    let _ = std::fs::remove_file(history_index_path(dir));
 }
 
 fn history_dir(app: &AppHandle) -> std::path::PathBuf {

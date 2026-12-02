@@ -274,6 +274,25 @@ export default function SnipPage() {
     const left = clamp(rect.x + rect.w - TOOLBAR_W, 4, Math.max(4, viewW - TOOLBAR_W - 4));
     toolbarStyle = { left, top };
   }
+  // The hint goes into the top-right corner of the monitor with the toolbar (one monitor, so the
+  // text is never split between two screens); without monitor info, the top-right of the window.
+  const hintParts = (new URLSearchParams(window.location.search).get("hint") ?? "").split(",").map(Number);
+  const hintMonitor = hintParts.length === 4 && hintParts.every(Number.isFinite)
+    ? { x: hintParts[0] / k, y: hintParts[1] / k, w: hintParts[2] / k, h: hintParts[3] / k }
+    : { x: 0, y: 0, w: viewW, h: viewH };
+  const hintStyle = {
+    right: viewW - (hintMonitor.x + hintMonitor.w) + 16,
+    top: hintMonitor.y + 16,
+    maxWidth: Math.min(360, hintMonitor.w - 32),
+  };
+  // Notices and the history caption: bottom-right of the same monitor.
+  const cornerBottomStyle = {
+    right: viewW - (hintMonitor.x + hintMonitor.w) + 16,
+    bottom: viewH - (hintMonitor.y + hintMonitor.h) + 28,
+    left: "auto",
+    transform: "none",
+    maxWidth: Math.min(480, hintMonitor.w - 32),
+  };
   const labelTop = rect && rect.y >= 30 ? rect.y - 28 : (rect?.y ?? 0) + 4;
 
   const buttons: { key: string; title: string; icon: ReactNode; onClick: () => void; accent?: boolean }[] = [
@@ -314,13 +333,13 @@ export default function SnipPage() {
         .snip-toolbar button:hover { background: #dbe8ff; color: #0b57d0; }
         .snip-toolbar button:disabled { opacity: .4; cursor: default; }
         .snip-toolbar .snip-sep { width: 1px; margin: 4px 3px; background: #c9c9c9; }
-        .snip-hint { position: absolute; left: 50%; top: 18px; transform: translateX(-50%); padding: 6px 14px; color: #fff; background: rgba(30,30,30,.85); border-radius: 6px; font-size: 14px; pointer-events: none; }
+        .snip-hint { position: absolute; padding: 6px 14px; color: #fff; background: rgba(30,30,30,.85); border-radius: 6px; font-size: 14px; line-height: 1.5; text-align: right; pointer-events: none; }
         .snip-notice { position: absolute; left: 50%; bottom: 28px; transform: translateX(-50%); padding: 8px 16px; color: #fff; background: rgba(20,110,50,.95); border-radius: 6px; font-size: 14px; pointer-events: none; max-width: 80vw; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
         .snip-notice.error { background: rgba(170,30,30,.95); white-space: normal; }
       `}</style>
       {imageUrl && <img ref={imageRef} src={imageUrl} alt="" draggable={false} />}
       {!rect && <div className="snip-dim" />}
-      {!rect && <div className="snip-hint">{t("Drag to select an area · R repeat last / older area · , . browse past captures · Esc to cancel")}</div>}
+      {!rect && <div className="snip-hint" style={hintStyle}>{t("Drag to select an area · R repeat last / older area · , . browse past captures · Esc to cancel")}</div>}
       {viewUrl && viewInfo && (() => {
         // Back at the original place; when the screen layout changed, centered instead.
         const inside =
@@ -350,7 +369,7 @@ export default function SnipPage() {
                 </button>
               </div>
             </div>
-            <div className="snip-history-label">
+            <div className="snip-history-label" style={cornerBottomStyle}>
               {t("Past capture {n} (, older · . newer)").replace("{n}", String(viewNumber))}
               {viewNatural ? ` · ${viewNatural.w} × ${viewNatural.h} px` : ""}
             </div>
@@ -388,7 +407,7 @@ export default function SnipPage() {
           ))}
         </div>
       )}
-      {notice && <div className={`snip-notice ${notice.error ? "error" : ""}`}>{notice.text}</div>}
+      {notice && <div className={`snip-notice ${notice.error ? "error" : ""}`} style={cornerBottomStyle}>{notice.text}</div>}
     </div>
   );
 }

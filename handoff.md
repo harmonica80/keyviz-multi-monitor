@@ -1,4 +1,4 @@
-# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59 → v1.0.60 → v1.0.61）
+# Handoff：Claude 修正記錄（v1.0.26 → v1.0.27 → v1.0.28 → v1.0.29 → v1.0.30 → v1.0.31 → v1.0.32 → v1.0.33 → v1.0.34 → v1.0.35 → v1.0.36 → v1.0.37 → v1.0.38 → v1.0.39 → v1.0.40 → v1.0.41 → v1.0.42 → v1.0.43 → v1.0.44 → v1.0.45 → v1.0.46 → v1.0.47 → v1.0.48 → v1.0.49 → v1.0.50 → v1.0.51 → v1.0.52 → v1.0.53 → v1.0.54 → v1.0.55 → v1.0.56 → v1.0.57 → v1.0.58 → v1.0.59 → v1.0.60 → v1.0.61 → v1.0.62）
 
 給後續接手的 ChatGPT / 其他 AI / 開發者。本文件記錄 Claude 對本專案做了哪些修改、改了哪些檔案、哪些刻意沒改、驗證到什麼程度。
 詳細敘述見 `release-notes-v1.0.27.md`；已知議題見 `KNOWN_ISSUES.md`。
@@ -298,3 +298,9 @@
 - 儲存提醒：`screen-drawing.tsx` `saveScreen` 改用 `confirm_dialog`；勾選後 emit `save-dialog-pref`，設定視窗接收並寫入 `showSaveDialog`（store 同步到其他視窗）。關閉時以 `setOperationHint` 顯示「已儲存: 檔名」。
 - 設定頁：一般（`askClearOnExit` 開關，位於顯示／隱藏快速鍵與螢幕繪圖快速鍵之間）、繪圖工具列（`showSaveDialog` 開關，位於截圖範圍歷史記錄之後）。
 - 未實機驗證：自製視窗在系統匣觸發時的焦點／置頂行為、結束時 store 是否來得及存檔。
+
+## v1.0.62（測試版）：對話框空白修正、截圖提示位置、單一位置檔
+
+- 對話框空白原因：`capabilities/default.json` 的 `windows` 沒有 `confirm-*`，新視窗無法載入 store 外掛（`storage.ts` 頂層 await）。已加入。
+- 截圖提示位置：`snip.rs` 新增 `cursor_monitor_rect()`（`GetCursorPos`+`MonitorFromPoint`，非 Windows 回傳 None），`open_selection_window` 把該螢幕相對截圖視窗的位置以 `&hint=x,y,w,h` 傳給 `snip.tsx`；提示在該螢幕右上角（最寬 360px、自動換行），通知與歷史截圖說明在右下角。`snip_start` 的 `history` 參數目前僅用於寫入上限（`HISTORY_LIMIT`），網址不再帶 `history`。
+- 位置記錄：改為單一 `capture_history.json`（`Vec<HistoryMeta>`，最新在前，`history_push` 更新並截到 limit；`history_meta(n)` 取第 n 筆；清除時一併刪除）。限制：記錄以順序對應 `capture_history_NN.webp`，若使用者手動刪除或改名其中的 webp，位置可能對不上。
