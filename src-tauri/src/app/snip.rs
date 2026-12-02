@@ -564,6 +564,9 @@ pub async fn snip_action(app: AppHandle, kind: String, x: f64, y: f64, w: f64, h
                 Ok(SnipResult { path: Some(path) })
             }
             "json" => {
+                // The history keeps the picture of the region (drawings included), like PNG.
+                let rgba = with_session(|session| Ok(session.region_rgba(region)))?;
+                remember_capture(&app, HistoryMeta { left: left + region.x as i32, top: top + region.y as i32, width: region.w, height: region.h }, rgba);
                 let bytes = with_session(|session| session.region_json(region))?;
                 let directory = export_io::export_directory(&app, dir.as_deref());
                 let path = export_io::write_numbered(&directory, &crate::app::native_drawing::snip_date(), "json", &bytes)?;
