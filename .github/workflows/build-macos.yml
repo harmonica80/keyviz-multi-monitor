@@ -1,0 +1,63 @@
+name: Build macOS app
+
+on:
+  workflow_dispatch:
+    inputs:
+      release_tag:
+        description: 'Optional: existing release tag (e.g. v1.0.63) to attach the macOS .dmg files to'
+        required: false
+        default: ''
+  push:
+    branches:
+      - claude-mac-build
+
+permissions:
+  contents: write
+
+jobs:
+  build:
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - target: aarch64-apple-darwin
+            label: apple-silicon
+          - target: x86_64-apple-darwin
+            label: intel
+    runs-on: macos-latest
+    steps:
+      - uses: actions/checkout@v4
+
+      - uses: actions/setup-node@v4
+        with:
+          node-version: 22
+          cache: npm
+
+      - uses: dtolnay/rust-toolchain@stable
+        with:
+          targets: ${{ matrix.target }}
+
+      - name: Install dependencies
+        run: npm ci
+
+      - name: Build macOS app and dmg
+        run: npm run tauri -- build --target ${{ matrix.target }} --bundles app,dmg
+
+      - name: Prepare artifact
+        run: |
+          mkdir -p release
+          VERSION=$(node -p "require('./package.json').version")
+          cp src-tauri/target/${{ matrix.target }}/release/bundle/dmg/*.dmg "release/Keyviz_${VERSION}_mac-${{ matrix.label }}.dmg"
+          ls -la release
+
+      - uses: actions/upload-artifact@v4
+        with:
+          name: keyviz-mac-${{ matrix.label }}
+          path: release/*.dmg
+
+      - name: Attach to GitHub Release
+        if: inputs.release_tag != ''
+        env:
+          GH_TOKEN: ${{ github.token }}
+          INPUT_TAG: ${{ inputs.release_tag }}
+        run: gh release upload "$INPUT_TAG" release/*.dmg --clobber
