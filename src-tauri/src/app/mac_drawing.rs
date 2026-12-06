@@ -21,6 +21,13 @@ struct State {
     number_label: u8,
     extra: [u8; 4],
     text_outline: Option<String>,
+    rects: Vec<(i32, i32, i32, i32)>,
+    radial_tools: Vec<String>,
+    radial_right_click: bool,
+    radial_style: String,
+    radial_colors: Vec<String>,
+    radial_open: Option<usize>,
+    radial_pending: Option<(usize, f64, f64, std::time::Instant)>,
     forced_passthrough: bool,
     undo: Vec<usize>,
     redo: Vec<usize>,
@@ -36,6 +43,13 @@ static STATE: Mutex<State> = Mutex::new(State {
     number_label: 0,
     extra: [0; 4],
     text_outline: None,
+    rects: Vec::new(),
+    radial_tools: Vec::new(),
+    radial_right_click: true,
+    radial_style: String::new(),
+    radial_colors: Vec::new(),
+    radial_open: None,
+    radial_pending: None,
     forced_passthrough: false,
     undo: Vec::new(),
     redo: Vec::new(),
@@ -72,9 +86,11 @@ fn apply_passthrough(app: &AppHandle) {
         let state = state();
         (state.count, passes_clicks(&state))
     };
+    let radial = state().radial_open;
     for index in 0..count {
         if let Some(window) = app.get_webview_window(&label(index)) {
-            let _ = window.set_ignore_cursor_events(pass);
+            // The canvas that shows the circular menu must receive the mouse.
+            let _ = window.set_ignore_cursor_events(pass && radial != Some(index));
         }
     }
 }
@@ -116,6 +132,9 @@ pub fn show(app: &AppHandle, monitors: Vec<(i32, i32, i32, i32)>) {
         let mut state = state();
         state.session = state.session.wrapping_add(1);
         state.count = monitors.len();
+        state.rects = monitors.clone();
+        state.radial_open = None;
+        state.radial_pending = None;
         state.session
     };
     let handle = app.clone();
@@ -205,6 +224,8 @@ pub fn set_color(app: &AppHandle, color: &str) {
         state.count
     };
     emit_command(app, count, json!({ "type": "color", "value": color }));
+    // Keep the toolbar's highlighted color in step (the circular menu changes it too).
+    let _ = app.emit_to("drawing-toolbar", "drawing-color-changed", color);
 }
 
 pub fn set_width(app: &AppHandle, width: i32) {
@@ -314,5 +335,85 @@ pub fn mac_drawing_state() -> Value {
         "numberLabel": state.number_label,
         "extra": state.extra,
         "textOutline": state.text_outline,
+        "radial": {
+            "tools": state.radial_tools,
+            "rightClick": state.radial_right_click,
+            "style": if state.radial_style.is_empty() { "pearl" } else { state.radial_style.as_str() },
+            "colors": state.radial_colors,
+        },
     })
+}
+
+/// Settings: circular menu content and behaviour.
+pub fn configure_radial(app: &AppHandle, tools: Vec<String>, right_click: bool, style: String, colors: Vec<String>) {
+    let count = {
+        let mut state = state();
+        state.radial_tools = tools.clone();
+        state.radial_right_click = right_click;
+        state.radial_style = style.clone();
+        state.radial_colors = colors.clone();
+        state.count
+    };
+    emit_command(
+        app,
+        count,
+        json!({ "type": "radialConfig", "tools": tools, "rightClick": right_click, "style": style, "colors": colors }),
+    );
+}
+
+/// Opens the circular menu on the screen under the mouse pointer.
+pub fn open_radial(app: &AppHandle) {
+    let Ok(cursor) = app.cursor_position() else { return };
+    let (index, x, y) = {
+        let state = state();
+        let monitors = app.available_monitors().unwrap_or_default();
+        let found = state.rects.iter().enumerate().find(|(_, (rx, ry, rw, rh))| {
+            cursor.x >= f64::from(*rx) && cursor.x < f64::from(rx + rw) && cursor.y >= f64::from(*ry) && cursor.y < f64::from(ry + rh)
+        });
+        let Some((index, (rx, ry, _, _))) = found else { return };
+        let scale = monitors
+            .iter()
+            .find(|m| m.position().x == *rx && m.position().y == *ry)
+            .map_or(1.0, |m| m.scale_factor());
+        (index, (cursor.x - f64::from(*rx)) / scale, (cursor.y - f64::from(*ry)) / scale)
+    };
+    {
+        let mut state = state();
+        state.radial_open = Some(index);
+        state.radial_pending = Some((index, x, y, std::time::Instant::now()));
+    }
+    apply_passthrough(app);
+    let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "radialOpen", "x": x, "y": y }));
+}
+
+pub fn close_radial(app: &AppHandle) {
+    let count = {
+        let mut state = state();
+        state.radial_open = None;
+        state.radial_pending = None;
+        state.count
+    };
+    apply_passthrough(app);
+    emit_command(app, count, json!({ "type": "radialClose" }));
+}
+
+/// A canvas dismissed its circular menu.
+#[tauri::command]
+pub fn mac_drawing_radial_closed(app: AppHandle) {
+    {
+        let mut state = state();
+        state.radial_open = None;
+        state.radial_pending = None;
+    }
+    apply_passthrough(&app);
+}
+
+/// A freshly loaded canvas asks whether the menu should already be open on it.
+#[tauri::command]
+pub fn mac_drawing_radial_pending(index: usize) -> Option<(f64, f64)> {
+    let state = state();
+    match state.radial_pending {
+        Some((pending, x, y, at)) if pending == index && at.elapsed().as_secs_f64() < 3.0 => Some((x, y)),
+        _ => None,
+    }
 }

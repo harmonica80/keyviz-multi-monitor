@@ -1,4 +1,6 @@
 import { useTranslation } from "@/lib/i18n";
+import { RadialMenu } from "@/components/radial-menu";
+import { DEFAULT_RADIAL_COLORS } from "@/lib/radial-colors";
 import { DrawingToolbarView, DRAWING_TOOLBAR_COLORS, type PanelSide, type ToolbarOrientation } from "@/components/drawing-toolbar-view";
 import { useOverlayProbe } from "@/lib/overlay-probe";
 import { keymaps } from "@/lib/keymaps";
@@ -49,6 +51,9 @@ type DrawingCommand =
   | { type: "numberStyle"; rounded: boolean; label: number }
   | { type: "extraStyles"; values: number[] }
   | { type: "textOutline"; value: string | null }
+  | { type: "radialConfig"; tools: string[]; rightClick: boolean; style: string; colors: string[] }
+  | { type: "radialOpen"; x: number; y: number }
+  | { type: "radialClose" }
   | { type: "group" }
   | { type: "undo" }
   | { type: "redo" };
@@ -448,6 +453,14 @@ export default function ScreenDrawing() {
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
   const extraStylesRef = useRef<number[]>([0, 0, 0, 0]);
   const textOutlineRef = useRef<string | null>(null);
+  const [radial, setRadial] = useState<{ x: number; y: number } | null>(null);
+  const [radialConfig, setRadialConfig] = useState<{ tools: string[]; rightClick: boolean; style: string; colors: string[] }>({
+    tools: [], rightClick: true, style: "pearl", colors: [],
+  });
+  const closeRadial = useCallback(() => {
+    setRadial(null);
+    void invoke("mac_drawing_radial_closed").catch(console.error);
+  }, []);
   /** A stroke was finished here: tell the native side so undo / redo work across screens. */
   const notifyHistory = useCallback(() => {
     redoRef.current = [];
@@ -896,8 +909,12 @@ export default function ScreenDrawing() {
     window.setTimeout(resizeCanvas, 100);
     window.addEventListener("resize", resizeCanvas);
     // Start in the toolbar's current tool / color / width.
-    void invoke<{ tool: Tool; color: string; width: number; numberRounded: boolean; numberLabel: number; extra: number[]; textOutline: string | null }>("mac_drawing_state")
+    void invoke<{ tool: Tool; color: string; width: number; numberRounded: boolean; numberLabel: number; extra: number[]; textOutline: string | null; radial: { tools: string[]; rightClick: boolean; style: string; colors: string[] } }>("mac_drawing_state")
       .then((initial) => {
+        setRadialConfig(initial.radial);
+        void invoke<[number, number] | null>("mac_drawing_radial_pending", { index: canvasIndex })
+          .then((pending) => { if (pending) setRadial({ x: pending[0], y: pending[1] }); })
+          .catch(console.error);
         extraStylesRef.current = initial.extra;
         textOutlineRef.current = initial.textOutline;
         numberLookRef.current = { rounded: initial.numberRounded, label: initial.numberLabel };
@@ -915,6 +932,9 @@ export default function ScreenDrawing() {
       if (command.type === "color") setColor(command.value);
       if (command.type === "width") setWidth(command.value);
       if (command.type === "textOutline") textOutlineRef.current = command.value;
+      if (command.type === "radialConfig") setRadialConfig(command);
+      if (command.type === "radialOpen") { finishTextEditor(true); setRadial({ x: command.x, y: command.y }); }
+      if (command.type === "radialClose") setRadial(null);
       if (command.type === "extraStyles") extraStylesRef.current = command.values;
       if (command.type === "numberStyle") numberLookRef.current = { rounded: command.rounded, label: command.label };
       if (command.type === "clear") {
@@ -940,6 +960,12 @@ export default function ScreenDrawing() {
       void invoke("close_screen_drawing");
     });
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.code === "Escape") {
+        setRadial((open) => {
+          if (open) void invoke("mac_drawing_radial_closed").catch(console.error);
+          return null;
+        });
+      }
       if (shortcutMatchesEvent(event, drawingCloseShortcut)) {
         event.preventDefault();
         void invoke("close_screen_drawing");
@@ -1147,6 +1173,13 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
         : { tool, start, end: start, color, width, style };
   };
 
+  const onContextMenu = (event: React.MouseEvent<HTMLCanvasElement>) => {
+    event.preventDefault();
+    if (!radialConfig.rightClick || tool === "pointer") return;
+    finishTextEditor(true);
+    setRadial({ x: event.clientX, y: event.clientY });
+  };
+
   /** Mouse wheel on the canvas changes the line width (like the Windows overlay). */
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
     if (tool === "pointer" || tool === "select") return;
@@ -1195,10 +1228,29 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
           className={`drawing-canvas drawing-cursor-${tool}`}
           onPointerDown={onPointerDown}
           onWheel={onWheel}
+          onContextMenu={onContextMenu}
           onPointerMove={onPointerMove}
           onPointerUp={finishDrawing}
           onPointerCancel={finishDrawing}
         />
+        {radial && (
+          <RadialMenu
+            x={radial.x}
+            y={radial.y}
+            tools={radialConfig.tools.filter((id): id is DrawingTool => id in DRAWING_TOOL_BY_ID)}
+            colors={[radialConfig.colors[0] ?? DEFAULT_RADIAL_COLORS[0], radialConfig.colors[1] ?? DEFAULT_RADIAL_COLORS[1]]}
+            style={radialConfig.style}
+            activeTool={tool}
+            onTool={(next) => {
+              void invoke("drawing_set_tool", { tool: next }).finally(closeRadial);
+            }}
+            onColor={(next) => {
+              setColor(next);
+              void invoke("drawing_set_color", { color: next }).finally(closeRadial);
+            }}
+            onClose={closeRadial}
+          />
+        )}
         {textEditor && (
           <input
             ref={textInputRef}

@@ -1404,6 +1404,8 @@ pub fn run() {
             app::snip::snip_start,
             app::mac_drawing::mac_drawing_push,
             app::mac_drawing::mac_drawing_state,
+            app::mac_drawing::mac_drawing_radial_closed,
+            app::mac_drawing::mac_drawing_radial_pending,
             app::snip::snip_get_image,
             app::snip::snip_cancel,
             app::snip::snip_action,

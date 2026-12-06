@@ -824,3 +824,72 @@ body,
 .drawing-option-grid button.active svg { opacity: 1; }
 .drawing-option-grid .drawing-number-digit,
 .drawing-option-grid button.active .drawing-number-digit { fill: currentColor; }
+
+/* ---- Circular menu on the macOS drawing canvas ---- */
+.radial-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 20;
+}
+
+.radial-menu {
+  position: absolute;
+  filter: drop-shadow(0 6px 10px rgb(0 0 0 / 28%));
+  color: var(--tool-ink);
+}
+
+.radial-menu svg {
+  position: absolute;
+  inset: 0;
+}
+
+.radial-sector {
+  fill: var(--tool-fill);
+  stroke: var(--tool-divider);
+  stroke-width: 1;
+  cursor: pointer;
+}
+
+.radial-sector.hover {
+  fill: var(--tool-divider);
+}
+
+.radial-sector.active {
+  fill: var(--tool-accent);
+}
+
+.radial-center {
+  fill: var(--tool-fill);
+  stroke: var(--tool-divider);
+  stroke-width: 1;
+}
+
+.radial-icon {
+  position: absolute;
+  width: 24px;
+  height: 24px;
+  transform: translate(-50%, -50%);
+  pointer-events: none;
+}
+
+.radial-icon svg {
+  position: static;
+  width: 100%;
+  height: 100%;
+}
+
+.radial-icon.active {
+  color: var(--tool-selected-ink);
+}
+
+.radial-color {
+  position: absolute;
+  width: 20px;
+  height: 20px;
+  padding: 0;
+  transform: translate(-50%, -50%);
+  border: 2px solid #fff;
+  border-radius: 50%;
+  box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
+  cursor: pointer;
+}

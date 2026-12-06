@@ -6597,10 +6597,20 @@ mod platform_stub {
         }
         pub fn prepare_for_settings(&self) -> Result<(), String> { Ok(()) }
         pub fn set_toolbar_hidden(&self, _hidden: bool) {}
-        pub fn request_pointer_radial(&self) {}
+        pub fn request_pointer_radial(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::open_radial(app); }
+        }
         pub fn set_keyboard_visible(&self, _visible: bool) {}
-        pub fn configure_radial(&self, _shortcut: Vec<String>, _tools: Vec<String>, _right_click: bool, _style: String, _colors: Vec<String>) -> Result<(), String> { Ok(()) }
-        pub fn radial_menu_action(&self, _cancel: bool) -> Result<(), String> { Ok(()) }
+        pub fn configure_radial(&self, _shortcut: Vec<String>, tools: Vec<String>, right_click: bool, style: String, colors: Vec<String>) -> Result<(), String> {
+            if let Some(app) = &self.app { crate::app::mac_drawing::configure_radial(app, tools, right_click, style, colors); }
+            Ok(())
+        }
+        pub fn radial_menu_action(&self, cancel: bool) -> Result<(), String> {
+            if let Some(app) = &self.app {
+                if cancel { crate::app::mac_drawing::close_radial(app); } else { crate::app::mac_drawing::open_radial(app); }
+            }
+            Ok(())
+        }
         pub fn set_hover_edit(&self, _preferences: std::collections::HashMap<String, bool>) {}
         pub fn set_color(&self, color: &str) {
             if let Some(app) = &self.app { crate::app::mac_drawing::set_color(app, color); }
