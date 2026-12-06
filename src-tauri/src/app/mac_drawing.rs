@@ -17,6 +17,9 @@ struct State {
     tool: String,
     color: String,
     width: i32,
+    number_rounded: bool,
+    number_label: u8,
+    extra: [u8; 4],
     forced_passthrough: bool,
     undo: Vec<usize>,
     redo: Vec<usize>,
@@ -28,6 +31,9 @@ static STATE: Mutex<State> = Mutex::new(State {
     tool: String::new(),
     color: String::new(),
     width: 0,
+    number_rounded: false,
+    number_label: 0,
+    extra: [0; 4],
     forced_passthrough: false,
     undo: Vec::new(),
     redo: Vec::new(),
@@ -206,6 +212,30 @@ pub fn set_width(app: &AppHandle, width: i32) {
         state.count
     };
     emit_command(app, count, json!({ "type": "width", "value": width }));
+    // Tell the toolbar too (the mouse wheel on a canvas changes the width).
+    let _ = app.emit_to("drawing-toolbar", "drawing-width-changed", json!({ "width": width }));
+}
+
+/// Arrow style (0 single, 1 double, 2 dot, 3 polyline), arrow dashed, line style (bit 0 measuring,
+/// bit 1 dashed), rectangle / ellipse dashed.
+pub fn set_extra_styles(app: &AppHandle, arrow: u8, arrow_dash: u8, line: u8, shape_dash: u8) {
+    let count = {
+        let mut state = state();
+        state.extra = [arrow, arrow_dash, line, shape_dash];
+        state.count
+    };
+    emit_command(app, count, json!({ "type": "extraStyles", "values": [arrow, arrow_dash, line, shape_dash] }));
+}
+
+/// Number marker look: rounded square instead of a circle, label kind 0 digits / 1 letters / 2 roman.
+pub fn set_number_style(app: &AppHandle, rounded: bool, label: u8) {
+    let count = {
+        let mut state = state();
+        state.number_rounded = rounded;
+        state.number_label = label;
+        state.count
+    };
+    emit_command(app, count, json!({ "type": "numberStyle", "rounded": rounded, "label": label }));
 }
 
 pub fn clear(app: &AppHandle) {
@@ -268,5 +298,8 @@ pub fn mac_drawing_state() -> Value {
         "tool": if state.tool.is_empty() { "pen" } else { state.tool.as_str() },
         "color": state.color,
         "width": state.width,
+        "numberRounded": state.number_rounded,
+        "numberLabel": state.number_label,
+        "extra": state.extra,
     })
 }

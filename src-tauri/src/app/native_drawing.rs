@@ -6608,8 +6608,12 @@ mod platform_stub {
         pub fn set_width(&self, width: i32) {
             if let Some(app) = &self.app { crate::app::mac_drawing::set_width(app, width); }
         }
-        pub fn set_number_rounded(&self, _rounded: bool, _label: u8) {}
-        pub fn set_extra_styles(&self, _arrow: u8, _arrow_dash: u8, _line: u8, _ruler: u8, _shape_dash: u8, _ruler_fill: u8) {}
+        pub fn set_number_rounded(&self, rounded: bool, label: u8) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_number_style(app, rounded, label); }
+        }
+        pub fn set_extra_styles(&self, arrow: u8, arrow_dash: u8, line: u8, _ruler: u8, shape_dash: u8, _ruler_fill: u8) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_extra_styles(app, arrow, arrow_dash, line, shape_dash); }
+        }
         pub fn set_text_outline(&self, _color: Option<String>) {}
         pub fn clear(&self) {
             if let Some(app) = &self.app { crate::app::mac_drawing::clear(app); }

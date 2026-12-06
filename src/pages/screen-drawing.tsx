@@ -34,16 +34,20 @@ import {
 type Point = { x: number; y: number };
 type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
+/** arrow: 0 single, 1 double, 2 dot at the tail; dash: dashed line; measure: show the length. */
+type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean };
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
-  | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number }
+  | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
   | { tool: "text"; start: Point; text: string; color: string; width: number }
-  | { tool: "number"; center: Point; value: number; color: string; width: number };
+  | { tool: "number"; center: Point; value: number; color: string; width: number; rounded?: boolean; label?: number };
 type DrawingCommand =
   | { type: "tool"; value: Tool }
   | { type: "color"; value: string }
   | { type: "width"; value: number }
   | { type: "clear" }
+  | { type: "numberStyle"; rounded: boolean; label: number }
+  | { type: "extraStyles"; values: number[] }
   | { type: "group" }
   | { type: "undo" }
   | { type: "redo" };
@@ -117,6 +121,33 @@ const drawTaperedArrow = (
   context.fill();
 };
 
+/** Number marker text: 0 digits, 1 letters (A, B, ... Z, AA), 2 Roman numerals. */
+const numberText = (value: number, label: number) => {
+  if (label === 1) {
+    let n = Math.max(1, value);
+    let out = "";
+    while (n > 0) {
+      n -= 1;
+      out = String.fromCharCode(65 + (n % 26)) + out;
+      n = Math.floor(n / 26);
+    }
+    return out;
+  }
+  if (label === 2 && value > 0 && value < 4000) {
+    const table: [number, string][] = [[1000, "M"], [900, "CM"], [500, "D"], [400, "CD"], [100, "C"], [90, "XC"], [50, "L"], [40, "XL"], [10, "X"], [9, "IX"], [5, "V"], [4, "IV"], [1, "I"]];
+    let n = value;
+    let out = "";
+    for (const [amount, symbol] of table) {
+      while (n >= amount) {
+        out += symbol;
+        n -= amount;
+      }
+    }
+    return out;
+  }
+  return String(value);
+};
+
 const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   context.save();
   context.lineCap = "round";
@@ -150,22 +181,63 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
 
   if (drawing.tool === "number") {
     const radius = 14 + drawing.width * 2;
+    const label = numberText(drawing.value, drawing.label ?? 0);
     context.beginPath();
-    context.arc(drawing.center.x, drawing.center.y, radius, 0, Math.PI * 2);
+    if (drawing.rounded) {
+      const { x, y } = drawing.center;
+      const corner = radius * 0.4;
+      context.moveTo(x - radius + corner, y - radius);
+      context.arcTo(x + radius, y - radius, x + radius, y + radius, corner);
+      context.arcTo(x + radius, y + radius, x - radius, y + radius, corner);
+      context.arcTo(x - radius, y + radius, x - radius, y - radius, corner);
+      context.arcTo(x - radius, y - radius, x + radius, y - radius, corner);
+      context.closePath();
+    } else {
+      context.arc(drawing.center.x, drawing.center.y, radius, 0, Math.PI * 2);
+    }
     context.fill();
     context.fillStyle = "#ffffff";
-    context.font = `${drawing.value >= 100 ? radius : Math.max(16, radius * 1.2)}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+    context.font = `${label.length >= 3 ? radius : Math.max(16, radius * 1.2)}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
-    context.fillText(String(drawing.value), drawing.center.x, drawing.center.y);
+    context.fillText(label, drawing.center.x, drawing.center.y);
     context.restore();
     return;
   }
 
   const shapeWidth = drawing.end.x - drawing.start.x;
   const shapeHeight = drawing.end.y - drawing.start.y;
+  const style = drawing.style;
   if (drawing.tool === "arrow") {
-    drawTaperedArrow(context, drawing.start, drawing.end, drawing.width);
+    const kind = style?.arrow === 1 || style?.arrow === 2 ? style.arrow : 0;
+    if (kind === 0 && !style?.dash) {
+      drawTaperedArrow(context, drawing.start, drawing.end, drawing.width);
+    } else {
+      // Double / dot / dashed arrows: a (dashed) shaft with filled heads.
+      const head = (from: Point, to: Point) => {
+        const angle = Math.atan2(to.y - from.y, to.x - from.x);
+        const size = Math.max(14, 10 + drawing.width * 2);
+        context.beginPath();
+        context.moveTo(to.x, to.y);
+        context.lineTo(to.x - size * Math.cos(angle - 0.4), to.y - size * Math.sin(angle - 0.4));
+        context.lineTo(to.x - size * Math.cos(angle + 0.4), to.y - size * Math.sin(angle + 0.4));
+        context.closePath();
+        context.fill();
+      };
+      if (style?.dash) context.setLineDash([drawing.width * 2.5 + 4, drawing.width * 2 + 4]);
+      context.beginPath();
+      context.moveTo(drawing.start.x, drawing.start.y);
+      context.lineTo(drawing.end.x, drawing.end.y);
+      context.stroke();
+      context.setLineDash([]);
+      head(drawing.start, drawing.end);
+      if (kind === 1) head(drawing.end, drawing.start);
+      if (kind === 2) {
+        context.beginPath();
+        context.arc(drawing.start.x, drawing.start.y, Math.max(4, drawing.width * 1.6), 0, Math.PI * 2);
+        context.fill();
+      }
+    }
     context.restore();
     return;
   }
@@ -188,6 +260,7 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     context.restore();
     return;
   }
+  if (style?.dash) context.setLineDash([drawing.width * 2.5 + 4, drawing.width * 2 + 4]);
   context.beginPath();
   if (drawing.tool === "line") {
     context.moveTo(drawing.start.x, drawing.start.y);
@@ -206,6 +279,23 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     );
   }
   context.stroke();
+  context.setLineDash([]);
+  if (drawing.tool === "line" && style?.measure) {
+    // Measuring line: end ticks and the length in screen pixels.
+    const angle = Math.atan2(drawing.end.y - drawing.start.y, drawing.end.x - drawing.start.x);
+    const tick = 8 + drawing.width;
+    context.beginPath();
+    for (const point of [drawing.start, drawing.end]) {
+      context.moveTo(point.x - Math.sin(angle) * tick, point.y + Math.cos(angle) * tick);
+      context.lineTo(point.x + Math.sin(angle) * tick, point.y - Math.cos(angle) * tick);
+    }
+    context.stroke();
+    const length = Math.round(Math.hypot(drawing.end.x - drawing.start.x, drawing.end.y - drawing.start.y));
+    context.font = '16px "PingFang TC", "Microsoft JhengHei", sans-serif';
+    context.textAlign = "center";
+    context.textBaseline = "bottom";
+    context.fillText(`${length} px`, (drawing.start.x + drawing.end.x) / 2, (drawing.start.y + drawing.end.y) / 2 - tick);
+  }
   context.restore();
 };
 
@@ -339,6 +429,9 @@ export default function ScreenDrawing() {
   // Canvas mode (macOS): which screen's canvas this window is, and the strokes undone so far.
   const canvasIndex = Number(new URLSearchParams(window.location.search).get("i") ?? 0) || 0;
   const redoRef = useRef<Drawing[]>([]);
+  const numberLookRef = useRef({ rounded: false, label: 0 });
+  // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
+  const extraStylesRef = useRef<number[]>([0, 0, 0, 0]);
   /** A stroke was finished here: tell the native side so undo / redo work across screens. */
   const notifyHistory = useCallback(() => {
     redoRef.current = [];
@@ -786,8 +879,10 @@ export default function ScreenDrawing() {
     window.setTimeout(resizeCanvas, 100);
     window.addEventListener("resize", resizeCanvas);
     // Start in the toolbar's current tool / color / width.
-    void invoke<{ tool: Tool; color: string; width: number }>("mac_drawing_state")
+    void invoke<{ tool: Tool; color: string; width: number; numberRounded: boolean; numberLabel: number; extra: number[] }>("mac_drawing_state")
       .then((initial) => {
+        extraStylesRef.current = initial.extra;
+        numberLookRef.current = { rounded: initial.numberRounded, label: initial.numberLabel };
         setTool(initial.tool);
         if (initial.color) setColor(initial.color);
         if (initial.width > 0) setWidth(initial.width);
@@ -801,6 +896,8 @@ export default function ScreenDrawing() {
       }
       if (command.type === "color") setColor(command.value);
       if (command.type === "width") setWidth(command.value);
+      if (command.type === "extraStyles") extraStylesRef.current = command.values;
+      if (command.type === "numberStyle") numberLookRef.current = { rounded: command.rounded, label: command.label };
       if (command.type === "clear") {
         updateTextEditor(null);
         drawingsRef.current = [];
@@ -995,6 +1092,8 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
         value: nextNumberRef.current,
         color,
         width,
+        rounded: numberLookRef.current.rounded,
+        label: numberLookRef.current.label,
       });
       nextNumberRef.current += 1;
       redraw();
@@ -1017,10 +1116,25 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
+    const [arrowKind, arrowDash, lineBits, shapeDash] = extraStylesRef.current;
+    const style: ShapeStyle | undefined =
+      tool === "arrow" ? { arrow: arrowKind, dash: arrowDash === 1 }
+        : tool === "line" ? { measure: (lineBits & 1) === 1, dash: (lineBits & 2) === 2 }
+          : tool === "rectangle" || tool === "ellipse" ? { dash: shapeDash === 1 }
+            : undefined;
     activeRef.current =
       tool === "pen" || tool === "eraser"
         ? { tool, points: [start], color, width }
-        : { tool, start, end: start, color, width };
+        : { tool, start, end: start, color, width, style };
+  };
+
+  /** Mouse wheel on the canvas changes the line width (like the Windows overlay). */
+  const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    if (tool === "pointer" || tool === "select") return;
+    const next = Math.min(maxWidth, Math.max(minWidth, width + (event.deltaY < 0 ? 1 : -1)));
+    if (next === width) return;
+    setWidth(next);
+    void invoke("drawing_set_width", { width: next }).catch(console.error);
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
@@ -1061,6 +1175,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
           ref={canvasRef}
           className={`drawing-canvas drawing-cursor-${tool}`}
           onPointerDown={onPointerDown}
+          onWheel={onWheel}
           onPointerMove={onPointerMove}
           onPointerUp={finishDrawing}
           onPointerCancel={finishDrawing}
