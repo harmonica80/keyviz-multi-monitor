@@ -42,16 +42,7 @@ jobs:
         run: npm ci
 
       - name: Build macOS app and dmg
-        env:
-          # Ad-hoc signature with a stable identifier so macOS keeps the Screen Recording permission.
-          APPLE_SIGNING_IDENTITY: "-"
         run: npm run tauri -- build --target ${{ matrix.target }} --bundles app,dmg
-
-      - name: Verify signature
-        run: |
-          APP=$(find src-tauri/target -name "Keyviz.app" -maxdepth 6 | head -1)
-          echo "$APP"
-          codesign -dv --verbose=2 "$APP" 2>&1 | head -12 || true
 
       - name: Prepare artifact
         run: |

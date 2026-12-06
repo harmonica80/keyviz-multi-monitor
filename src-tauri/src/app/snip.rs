@@ -722,6 +722,34 @@ fn create_note(app: &AppHandle, left: i32, top: i32, w: u32, h: u32, rgba: Vec<u
     Ok(())
 }
 
+/// macOS: opens a Keyviz drawing/screenshot JSON as a pinned note (the screen crop only;
+/// drawn objects need the drawing canvas, which macOS does not have yet).
+#[cfg(target_os = "macos")]
+pub fn open_json_as_note(app: &AppHandle, path: &str) -> Result<String, String> {
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read file: {e}"))?;
+    let document: Value = serde_json::from_str(&text).map_err(|e| format!("Invalid JSON: {e}"))?;
+    if document["format"].as_str() != Some(export_io::JSON_FORMAT) {
+        return Err("This is not a Keyviz drawing file".into());
+    }
+    let data = document["image"]["data"].as_str().ok_or("This file has no screenshot")?;
+    let bytes = export_io::base64_to_bytes(data)?;
+    let (w, h, rgba) = export_io::decode_png(&bytes)?;
+    let region = &document["image"]["region"];
+    let (origin_x, origin_y) = app
+        .primary_monitor()
+        .ok()
+        .flatten()
+        .map(|m| (m.position().x, m.position().y))
+        .unwrap_or((0, 0));
+    let left = origin_x + region["x"].as_i64().unwrap_or(40) as i32;
+    let top = origin_y + region["y"].as_i64().unwrap_or(40) as i32;
+    create_note(app, left, top, w, h, rgba, None)?;
+    Ok(std::path::Path::new(path)
+        .file_name()
+        .map(|n| n.to_string_lossy().into_owned())
+        .unwrap_or_default())
+}
+
 #[tauri::command]
 pub fn snip_note_image(id: u32) -> Result<Response, String> {
     let map = notes().lock().map_err(|e| e.to_string())?;

@@ -427,9 +427,11 @@ export default function ScreenDrawing() {
     if (isToolbar) {
       document.documentElement.classList.add("drawing-toolbar-page");
       document.body.classList.add("drawing-toolbar-page");
+      // macOS: the toolbar window is transparent so the rounded corners show.
+      if (/Mac/i.test(navigator.userAgent)) document.documentElement.classList.add("toolbar-transparent");
     }
     return () => {
-      document.documentElement.classList.remove("drawing-page", "drawing-toolbar-page");
+      document.documentElement.classList.remove("drawing-page", "drawing-toolbar-page", "toolbar-transparent");
       document.body.classList.remove("drawing-page", "drawing-toolbar-page");
     };
   }, [isToolbar]);

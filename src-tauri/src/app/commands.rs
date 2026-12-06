@@ -417,12 +417,20 @@ pub async fn drawing_export_monitor_count(app: tauri::AppHandle) -> Result<usize
 #[tauri::command]
 pub async fn drawing_import(app: tauri::AppHandle, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let overlay = {
-            let state = app.state::<Mutex<AppState>>();
-            let state = state.lock().map_err(|e| e.to_string())?;
-            state.drawing_overlay.clone()
-        };
-        overlay.import_json(&path)
+        // macOS has no drawing canvas yet: a saved screenshot JSON opens as a pinned note.
+        #[cfg(target_os = "macos")]
+        {
+            return crate::app::snip::open_json_as_note(&app, &path);
+        }
+        #[cfg(not(target_os = "macos"))]
+        {
+            let overlay = {
+                let state = app.state::<Mutex<AppState>>();
+                let state = state.lock().map_err(|e| e.to_string())?;
+                state.drawing_overlay.clone()
+            };
+            overlay.import_json(&path)
+        }
     }).await.map_err(|e| e.to_string())?
 }
 

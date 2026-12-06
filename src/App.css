@@ -236,6 +236,12 @@ html.drawing-toolbar-page #root {
   background: var(--tool-fill, #fcfbfc) !important;
 }
 
+html.drawing-toolbar-page.toolbar-transparent,
+html.drawing-toolbar-page.toolbar-transparent body,
+html.drawing-toolbar-page.toolbar-transparent #root {
+  background: transparent !important;
+}
+
 .drawing-toolbar button {
   display: grid;
   place-items: center;

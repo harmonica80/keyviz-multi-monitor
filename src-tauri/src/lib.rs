@@ -139,21 +139,20 @@ fn create_drawing_toolbar(
         (toolbar, false)
     } else {
         let toolbar_url = tauri::WebviewUrl::App("index.html?mode=drawing-toolbar".into());
-        (
-            WebviewWindowBuilder::new(app, "drawing-toolbar", toolbar_url)
-                .title("Keyviz Drawing Toolbar")
-                .position(toolbar_x as f64, toolbar_y as f64)
-                .inner_size(TOOLBAR_WIDTH, 32.0)
-                .resizable(false)
-                .decorations(false)
-                .always_on_top(true)
-                .skip_taskbar(true)
-                .shadow(false)
-                .visible(false)
-                .build()
-                .map_err(|error| error.to_string())?,
-            true,
-        )
+        let builder = WebviewWindowBuilder::new(app, "drawing-toolbar", toolbar_url)
+            .title("Keyviz Drawing Toolbar")
+            .position(toolbar_x as f64, toolbar_y as f64)
+            .inner_size(TOOLBAR_WIDTH, 32.0)
+            .resizable(false)
+            .decorations(false)
+            .always_on_top(true)
+            .skip_taskbar(true)
+            .shadow(false)
+            .visible(false);
+        // macOS has no window-region clipping: a transparent window keeps the rounded corners.
+        #[cfg(target_os = "macos")]
+        let builder = builder.transparent(true);
+        (builder.build().map_err(|error| error.to_string())?, true)
     };
 
     #[cfg(target_os = "windows")]
@@ -936,10 +935,21 @@ fn resize_drawing_toolbar(
 
     #[cfg(not(target_os = "windows"))]
     {
-        let _ = (anchor_right, anchor_bottom, device_pixel_ratio);
+        let _ = device_pixel_ratio;
+        // Keep the edge the "..." panel grows away from fixed: the window grows to the left
+        // (or upward) when the toolbar sits at the right (or bottom) of the screen.
+        let before = window.outer_position().ok().zip(window.outer_size().ok());
         window
             .set_size(tauri::LogicalSize { width, height })
             .map_err(|error| error.to_string())?;
+        if let (Some((position, old_size)), true) = (before, anchor_right || anchor_bottom) {
+            let scale = window.scale_factor().unwrap_or(1.0);
+            let new_width = (width * scale).round() as i32;
+            let new_height = (height * scale).round() as i32;
+            let x = if anchor_right { position.x + old_size.width as i32 - new_width } else { position.x };
+            let y = if anchor_bottom { position.y + old_size.height as i32 - new_height } else { position.y };
+            let _ = window.set_position(tauri::PhysicalPosition::new(x, y));
+        }
     }
 
     #[cfg(target_os = "windows")]
