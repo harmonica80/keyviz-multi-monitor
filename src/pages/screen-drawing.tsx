@@ -39,7 +39,7 @@ type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean };
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
   | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
-  | { tool: "text"; start: Point; text: string; color: string; width: number }
+  | { tool: "text"; start: Point; text: string; color: string; width: number; outline?: string | null }
   | { tool: "number"; center: Point; value: number; color: string; width: number; rounded?: boolean; label?: number };
 type DrawingCommand =
   | { type: "tool"; value: Tool }
@@ -48,6 +48,7 @@ type DrawingCommand =
   | { type: "clear" }
   | { type: "numberStyle"; rounded: boolean; label: number }
   | { type: "extraStyles"; values: number[] }
+  | { type: "textOutline"; value: string | null }
   | { type: "group" }
   | { type: "undo" }
   | { type: "redo" };
@@ -174,6 +175,11 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
 
   if (drawing.tool === "text") {
     context.font = `${Math.max(18, drawing.width * 4)}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+    if (drawing.outline) {
+      context.lineWidth = Math.max(3, drawing.width * 0.5);
+      context.strokeStyle = drawing.outline;
+      context.strokeText(drawing.text, drawing.start.x, drawing.start.y);
+    }
     context.fillText(drawing.text, drawing.start.x, drawing.start.y);
     context.restore();
     return;
@@ -432,6 +438,7 @@ export default function ScreenDrawing() {
   const numberLookRef = useRef({ rounded: false, label: 0 });
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
   const extraStylesRef = useRef<number[]>([0, 0, 0, 0]);
+  const textOutlineRef = useRef<string | null>(null);
   /** A stroke was finished here: tell the native side so undo / redo work across screens. */
   const notifyHistory = useCallback(() => {
     redoRef.current = [];
@@ -489,6 +496,7 @@ export default function ScreenDrawing() {
           text: editor.value.trim(),
           color: editor.color,
           width: editor.width,
+          outline: textOutlineRef.current,
         });
         redraw();
         notifyHistory();
@@ -879,9 +887,10 @@ export default function ScreenDrawing() {
     window.setTimeout(resizeCanvas, 100);
     window.addEventListener("resize", resizeCanvas);
     // Start in the toolbar's current tool / color / width.
-    void invoke<{ tool: Tool; color: string; width: number; numberRounded: boolean; numberLabel: number; extra: number[] }>("mac_drawing_state")
+    void invoke<{ tool: Tool; color: string; width: number; numberRounded: boolean; numberLabel: number; extra: number[]; textOutline: string | null }>("mac_drawing_state")
       .then((initial) => {
         extraStylesRef.current = initial.extra;
+        textOutlineRef.current = initial.textOutline;
         numberLookRef.current = { rounded: initial.numberRounded, label: initial.numberLabel };
         setTool(initial.tool);
         if (initial.color) setColor(initial.color);
@@ -896,6 +905,7 @@ export default function ScreenDrawing() {
       }
       if (command.type === "color") setColor(command.value);
       if (command.type === "width") setWidth(command.value);
+      if (command.type === "textOutline") textOutlineRef.current = command.value;
       if (command.type === "extraStyles") extraStylesRef.current = command.values;
       if (command.type === "numberStyle") numberLookRef.current = { rounded: command.rounded, label: command.label };
       if (command.type === "clear") {

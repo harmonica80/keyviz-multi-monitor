@@ -20,6 +20,7 @@ struct State {
     number_rounded: bool,
     number_label: u8,
     extra: [u8; 4],
+    text_outline: Option<String>,
     forced_passthrough: bool,
     undo: Vec<usize>,
     redo: Vec<usize>,
@@ -34,6 +35,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     number_rounded: false,
     number_label: 0,
     extra: [0; 4],
+    text_outline: None,
     forced_passthrough: false,
     undo: Vec::new(),
     redo: Vec::new(),
@@ -227,6 +229,16 @@ pub fn set_extra_styles(app: &AppHandle, arrow: u8, arrow_dash: u8, line: u8, sh
     emit_command(app, count, json!({ "type": "extraStyles", "values": [arrow, arrow_dash, line, shape_dash] }));
 }
 
+/// Outline color of text drawings (`None` = no outline).
+pub fn set_text_outline(app: &AppHandle, color: Option<String>) {
+    let count = {
+        let mut state = state();
+        state.text_outline = color.clone();
+        state.count
+    };
+    emit_command(app, count, json!({ "type": "textOutline", "value": color }));
+}
+
 /// Number marker look: rounded square instead of a circle, label kind 0 digits / 1 letters / 2 roman.
 pub fn set_number_style(app: &AppHandle, rounded: bool, label: u8) {
     let count = {
@@ -301,5 +313,6 @@ pub fn mac_drawing_state() -> Value {
         "numberRounded": state.number_rounded,
         "numberLabel": state.number_label,
         "extra": state.extra,
+        "textOutline": state.text_outline,
     })
 }
