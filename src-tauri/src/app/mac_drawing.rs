@@ -417,3 +417,88 @@ pub fn mac_drawing_radial_pending(index: usize) -> Option<(f64, f64)> {
         _ => None,
     }
 }
+
+/// Saves the screen (drawings included, toolbar hidden for the moment) as `YYYYMMDD-NN.png`.
+/// `kind` "json" is not supported on macOS yet.
+pub fn export_screen(app: &AppHandle, kind: &str, dir: Option<String>, all: bool) -> Result<crate::app::export_io::ExportResult, String> {
+    if kind != "png" {
+        return Err("Saving as JSON is not available on macOS yet".into());
+    }
+    #[cfg(target_os = "macos")]
+    {
+        use crate::app::export_io;
+        let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+        let toolbar = app.get_webview_window("drawing-toolbar");
+        // The toolbar's own screen (or the primary one); all screens when asked.
+        let anchor = toolbar
+            .as_ref()
+            .and_then(|window| window.outer_position().ok())
+            .and_then(|p| {
+                monitors.iter().position(|m| {
+                    p.x >= m.position().x && p.x < m.position().x + m.size().width as i32
+                        && p.y >= m.position().y && p.y < m.position().y + m.size().height as i32
+                })
+            })
+            .unwrap_or(0);
+        let chosen: Vec<usize> = if all { (0..monitors.len()).collect() } else { vec![anchor.min(monitors.len().saturating_sub(1))] };
+        if let Some(window) = &toolbar {
+            let _ = window.hide();
+            std::thread::sleep(std::time::Duration::from_millis(180));
+        }
+        let mut paths = Vec::new();
+        let mut failure = None;
+        for index in chosen {
+            let monitor = &monitors[index];
+            let result = crate::app::snip::capture_png_mac(
+                monitor.position().x, monitor.position().y, monitor.size().width, monitor.size().height,
+                monitor.scale_factor().max(1.0), 1000 + index,
+            )
+            .and_then(|png| {
+                let directory = export_io::export_directory(app, dir.as_deref());
+                export_io::write_numbered(&directory, &crate::app::native_drawing::snip_date(), "png", &png)
+            });
+            match result {
+                Ok(path) => paths.push(path.to_string_lossy().into_owned()),
+                Err(error) => failure = Some(error),
+            }
+        }
+        if let Some(window) = &toolbar {
+            let _ = window.show();
+            raise(app);
+        }
+        if let Some(error) = failure {
+            if paths.is_empty() {
+                return Err(error);
+            }
+        }
+        let first = paths.first().cloned().ok_or("Nothing was saved")?;
+        Ok(crate::app::export_io::ExportResult { path: first, paths, closed: false })
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, dir, all);
+        Err("Saving is available on macOS and Windows only".into())
+    }
+}
+
+/// The full-resolution picture of one screen (for the mosaic tool), as PNG bytes.
+#[tauri::command]
+pub fn mac_drawing_capture_screen(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+    #[cfg(target_os = "macos")]
+    {
+        let rect = state().rects.get(index).copied().ok_or("This screen is not available")?;
+        let scale = app
+            .available_monitors()
+            .unwrap_or_default()
+            .iter()
+            .find(|m| m.position().x == rect.0 && m.position().y == rect.1)
+            .map_or(1.0, |m| m.scale_factor().max(1.0));
+        let png = crate::app::snip::capture_png_mac(rect.0, rect.1, rect.2.max(1) as u32, rect.3.max(1) as u32, scale, 2000 + index)?;
+        Ok(tauri::ipc::Response::new(png))
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, index);
+        Err("Screen capture is available on macOS only".into())
+    }
+}

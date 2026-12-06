@@ -1406,6 +1406,7 @@ pub fn run() {
             app::mac_drawing::mac_drawing_state,
             app::mac_drawing::mac_drawing_radial_closed,
             app::mac_drawing::mac_drawing_radial_pending,
+            app::mac_drawing::mac_drawing_capture_screen,
             app::snip::snip_get_image,
             app::snip::snip_cancel,
             app::snip::snip_action,

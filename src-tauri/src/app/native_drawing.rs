@@ -6641,10 +6641,13 @@ mod platform_stub {
         }
         pub fn recover(&self) {}
         pub fn set_zoom(&self, _enable: Option<bool>, _close_on_exit: bool) {}
-        pub fn export_monitor_count(&self) -> Result<usize, String> { Ok(0) }
+        pub fn export_monitor_count(&self) -> Result<usize, String> { Ok(1) }
         pub fn snip_capture(&self) -> Result<(i32, i32, u32, u32), String> { Err("Screenshots are available on Windows only".into()) }
-        pub fn export_screen(&self, _kind: &str, _dir: Option<String>, _all_drawn: bool) -> Result<crate::app::export_io::ExportResult, String> {
-            Err("Saving is available on Windows only".into())
+        pub fn export_screen(&self, kind: &str, dir: Option<String>, all_drawn: bool) -> Result<crate::app::export_io::ExportResult, String> {
+            match &self.app {
+                Some(app) => crate::app::mac_drawing::export_screen(app, kind, dir, all_drawn),
+                None => Err("Saving is not available".into()),
+            }
         }
         pub fn import_json(&self, _path: &str) -> Result<String, String> {
             Err("Opening is available on Windows only".into())
@@ -6706,7 +6709,17 @@ mod platform_stub {
 
     pub fn set_zoom_edge_pan(_edge: bool) {}
 
-    pub fn snip_date() -> String { "snip".to_string() }
+    /// Today's date as `YYYYMMDD` (file names); the system `date` knows the local time zone.
+    pub fn snip_date() -> String {
+        std::process::Command::new("date")
+            .arg("+%Y%m%d")
+            .output()
+            .ok()
+            .and_then(|out| String::from_utf8(out.stdout).ok())
+            .map(|text| text.trim().to_string())
+            .filter(|text| text.len() == 8 && text.chars().all(|c| c.is_ascii_digit()))
+            .unwrap_or_else(|| "snip".to_string())
+    }
 }
 
 #[cfg(not(target_os = "windows"))]

@@ -313,6 +313,30 @@ fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, heigh
     Ok(())
 }
 
+/// macOS: `screencapture` of one physical-pixel rectangle as PNG bytes.
+#[cfg(target_os = "macos")]
+pub fn capture_png_mac(x: i32, y: i32, w: u32, h: u32, scale: f64, tag: usize) -> Result<Vec<u8>, String> {
+    let file = std::env::temp_dir().join(format!("keyviz_snip_{}_{tag}.png", std::process::id()));
+    let rect = format!(
+        "{},{},{},{}",
+        (f64::from(x) / scale).round(),
+        (f64::from(y) / scale).round(),
+        (f64::from(w) / scale).round(),
+        (f64::from(h) / scale).round()
+    );
+    let status = std::process::Command::new("/usr/sbin/screencapture")
+        .args(["-x", "-t", "png", "-R", &rect])
+        .arg(&file)
+        .status()
+        .map_err(|e| e.to_string())?;
+    let bytes = std::fs::read(&file);
+    let _ = std::fs::remove_file(&file);
+    match bytes {
+        Ok(bytes) if status.success() => Ok(bytes),
+        _ => Err("Screen capture failed. Allow Keyviz in System Settings > Privacy & Security > Screen Recording, then restart Keyviz".into()),
+    }
+}
+
 /// macOS: freezes every monitor with `screencapture` and stitches them into one session
 /// (physical pixels, same coordinate space the selection window uses).
 #[cfg(target_os = "macos")]
@@ -332,25 +356,7 @@ fn capture_screen_mac(app: &AppHandle) -> Result<(i32, i32, u32, u32), String> {
         let scale = monitor.scale_factor().max(1.0);
         let (mx, my) = (monitor.position().x, monitor.position().y);
         let (mw, mh) = (monitor.size().width, monitor.size().height);
-        let file = std::env::temp_dir().join(format!("keyviz_snip_{}_{index}.png", std::process::id()));
-        let rect = format!(
-            "{},{},{},{}",
-            (f64::from(mx) / scale).round(),
-            (f64::from(my) / scale).round(),
-            (f64::from(mw) / scale).round(),
-            (f64::from(mh) / scale).round()
-        );
-        let status = std::process::Command::new("/usr/sbin/screencapture")
-            .args(["-x", "-t", "png", "-R", &rect])
-            .arg(&file)
-            .status()
-            .map_err(|e| e.to_string())?;
-        let bytes = std::fs::read(&file);
-        let _ = std::fs::remove_file(&file);
-        let bytes = match bytes {
-            Ok(bytes) if status.success() => bytes,
-            _ => return Err("Screen capture failed. Allow Keyviz in System Settings > Privacy & Security > Screen Recording, then restart Keyviz".into()),
-        };
+        let bytes = capture_png_mac(mx, my, mw, mh, scale, index)?;
         let (iw, ih, rgba) = export_io::decode_png(&bytes)?;
         if iw == 0 || ih == 0 {
             continue;

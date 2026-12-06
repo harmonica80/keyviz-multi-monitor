@@ -37,7 +37,7 @@ type Point = { x: number; y: number };
 type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
 /** arrow: 0 single, 1 double, 2 dot at the tail; dash: dashed line; measure: show the length. */
-type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean };
+type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean; source?: { bitmap: ImageBitmap; scale: number } };
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
   | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
@@ -128,8 +128,36 @@ const drawTaperedArrow = (
   context.fill();
 };
 
-const MM = 96 / 25.4;
 type ShapeDrawing = Extract<Drawing, { start: Point; end: Point }>;
+
+/** Mosaic: the frozen screen picture inside the rectangle, shrunk to blocks and enlarged without smoothing. */
+const drawMosaic = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => {
+  const source = drawing.style?.source;
+  if (!source) return;
+  const x = Math.min(drawing.start.x, drawing.end.x);
+  const y = Math.min(drawing.start.y, drawing.end.y);
+  const w = Math.abs(drawing.end.x - drawing.start.x);
+  const h = Math.abs(drawing.end.y - drawing.start.y);
+  if (w < 2 || h < 2) return;
+  const block = Math.min(45, Math.max(6, drawing.width * 3));
+  const columns = Math.max(1, Math.ceil(w / block));
+  const rows = Math.max(1, Math.ceil(h / block));
+  const tiny = document.createElement("canvas");
+  tiny.width = columns;
+  tiny.height = rows;
+  const tinyContext = tiny.getContext("2d");
+  if (!tinyContext) return;
+  tinyContext.imageSmoothingEnabled = true;
+  tinyContext.imageSmoothingQuality = "high";
+  tinyContext.drawImage(source.bitmap, x * source.scale, y * source.scale, w * source.scale, h * source.scale, 0, 0, columns, rows);
+  context.beginPath();
+  context.rect(x, y, w, h);
+  context.clip();
+  context.imageSmoothingEnabled = false;
+  context.drawImage(tiny, 0, 0, columns, rows, x, y, columns * block, rows * block);
+};
+
+const MM = 96 / 25.4;
 
 /** Ruler along start -> end (96 dpi): ticks every mm / mm / 1/16 inch, a number at every major tick. */
 const drawRuler = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => {
@@ -332,6 +360,11 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     return;
   }
 
+  if (drawing.tool === "mosaic") {
+    drawMosaic(context, drawing);
+    context.restore();
+    return;
+  }
   if (drawing.tool === "ruler") {
     drawRuler(context, drawing);
     context.restore();
@@ -581,6 +614,17 @@ export default function ScreenDrawing() {
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), ruler unit, shape dashed, ruler fill
   const extraStylesRef = useRef<number[]>([0, 0, 0, 1, 0, 1]);
   const armedRef = useRef<"ruler" | "poly" | null>(null);
+  const mosaicSourceRef = useRef<{ bitmap: ImageBitmap; scale: number } | null>(null);
+  /** The mosaic tool needs a picture of the screen; ask the native side for one. */
+  const loadMosaicSource = useCallback(async () => {
+    try {
+      const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex });
+      const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+      mosaicSourceRef.current = { bitmap, scale: bitmap.width / Math.max(1, window.innerWidth) };
+    } catch (error) {
+      console.error(error);
+    }
+  }, [canvasIndex]);
   const cancelArmed = useCallback(() => {
     if (armedRef.current) {
       armedRef.current = null;
@@ -1065,6 +1109,7 @@ export default function ScreenDrawing() {
         cancelArmed();
         redraw();
         setTool(command.value);
+        if (command.value === "mosaic") void loadMosaicSource();
       }
       if (command.type === "color") setColor(command.value);
       if (command.type === "width") setWidth(command.value);
@@ -1260,9 +1305,13 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (tool === "pointer" || tool === "select") return;
     // Only these tools exist on the web canvas (macOS); the rest are Windows-only for now.
-    if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark", "ruler", "protractor"].includes(tool)) return;
+    if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark", "ruler", "protractor", "mosaic"].includes(tool)) return;
     const extra = extraStylesRef.current;
     const point = { x: event.clientX, y: event.clientY };
+    if (tool === "mosaic" && !mosaicSourceRef.current) {
+      void loadMosaicSource();
+      return;
+    }
     if (tool === "ruler") {
       // First click: start; move the mouse (no button needed); second click: finish.
       if (armedRef.current === "ruler" && activeRef.current && "end" in activeRef.current) {
@@ -1356,7 +1405,8 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       tool === "arrow" ? { arrow: arrowKind, dash: arrowDash === 1 }
         : tool === "line" ? { measure: (lineBits & 1) === 1, dash: (lineBits & 2) === 2 }
           : tool === "rectangle" || tool === "ellipse" ? { dash: shapeDash === 1 }
-            : undefined;
+            : tool === "mosaic" ? { source: mosaicSourceRef.current ?? undefined }
+              : undefined;
     activeRef.current =
       tool === "pen" || tool === "eraser"
         ? { tool, points: [start], color, width }
@@ -1403,9 +1453,15 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       event.currentTarget.releasePointerCapture(event.pointerId);
     }
     drawingsRef.current.push(activeRef.current);
+    const wasMosaic = activeRef.current.tool === "mosaic";
     activeRef.current = null;
     redraw();
     notifyHistory();
+    if (wasMosaic) {
+      // The next mosaic should see the screen as it is now.
+      mosaicSourceRef.current = null;
+      void loadMosaicSource();
+    }
     void invoke("activate_drawing_toolbar");
   };
 
