@@ -316,3 +316,6 @@
 - 需要「螢幕錄製」權限；App 未簽署，首次需「仍要打開」。尚未在實機驗證，待虛擬 Mac 回報。
 - 後續：第二階段基本繪圖工具列（canvas 覆蓋層）、第三階段進階工具。
 - 第二階段（Mac 基本繪圖）：`src-tauri/src/app/mac_drawing.rs`。每個螢幕一個透明置頂 webview（`index.html?mode=drawing&i=N`，label `drawing-canvas-N`），用 `screen-drawing.tsx` 的畫布模式繪製；工具列透過 `drawing-command` 事件控制（tool/color/width/clear/undo/redo）。復原／重做為跨螢幕全域堆疊（畫布完成筆畫後呼叫 `mac_drawing_push`）。pointer/select 工具時畫布 `set_ignore_cursor_events(true)` 讓滑鼠穿透。視窗層級：畫布 3（floating）、工具列 25、截圖選取與便利貼 26。支援工具：筆、橡皮擦、直線、箭頭、矩形、橢圓、文字、編號、勾、叉；其餘（馬賽克、尺、量角器、選取）與存 PNG/JSON 在 Mac 尚未支援。
+
+## 待辦（Mac 版全部完成、一起發佈正式版時處理）
+- Windows 版的「雙向箭頭」與「折線箭頭」：粗線的圓頭會從箭頭尖端凸出，箭頭看起來不夠尖（Mac 版已改成線段停在箭頭底部、箭頭加大，Windows 版需做同樣的修正）。
