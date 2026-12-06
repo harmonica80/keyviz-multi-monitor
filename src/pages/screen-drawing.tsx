@@ -577,11 +577,17 @@ export default function ScreenDrawing() {
       // strips -> horizontal, the middle keeps whatever the toolbar is and lets it float.
       const { x: mx, y: my } = monitor.position;
       const { width: mw, height: mh } = monitor.size;
-      const inLeft = cursor.x - mx < mw * 0.09;
-      const inRight = mx + mw - cursor.x < mw * 0.085;
-      const inTop = cursor.y - my < mh * 0.06;
-      const inBottom = my + mh - cursor.y < mh * 0.095;
       const area = monitor.workArea ?? { position: monitor.position, size: monitor.size };
+      // macOS: measure from the work area, so the zone sits above the Dock / below the menu bar.
+      const isMac = /Mac/i.test(navigator.userAgent);
+      const zx = isMac ? area.position.x : mx;
+      const zy = isMac ? area.position.y : my;
+      const zw = isMac ? area.size.width : mw;
+      const zh = isMac ? area.size.height : mh;
+      const inLeft = cursor.x - zx < mw * 0.09;
+      const inRight = zx + zw - cursor.x < mw * 0.085;
+      const inTop = cursor.y - zy < mh * 0.06;
+      const inBottom = zy + zh - cursor.y < mh * (isMac ? 0.12 : 0.095);
       let target = orientationRef.current;
       let edge: "top" | "bottom" | "left" | "right" = "top";
       if (inLeft || inRight) {

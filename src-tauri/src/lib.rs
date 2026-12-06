@@ -954,11 +954,13 @@ fn resize_drawing_toolbar(
         let _ = device_pixel_ratio;
         // Keep the edge the "..." panel grows away from fixed: the window grows to the left
         // (or upward) when the toolbar sits at the right (or bottom) of the screen.
+        // macOS keeps the bottom-left corner when a window is resized, which pushed the toolbar
+        // off the screen: always put the top-left (or the anchored) corner back where it was.
         let before = window.outer_position().ok().zip(window.outer_size().ok());
         window
             .set_size(tauri::LogicalSize { width, height })
             .map_err(|error| error.to_string())?;
-        if let (Some((position, old_size)), true) = (before, anchor_right || anchor_bottom) {
+        if let Some((position, old_size)) = before {
             let scale = window.scale_factor().unwrap_or(1.0);
             let new_width = (width * scale).round() as i32;
             let new_height = (height * scale).round() as i32;
