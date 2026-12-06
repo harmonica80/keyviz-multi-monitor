@@ -125,6 +125,8 @@ pub fn show(app: &AppHandle, monitors: Vec<(i32, i32, i32, i32)>) {
                 .skip_taskbar(true)
                 .shadow(false)
                 .transparent(true)
+                // macOS: the first click on an inactive window must draw, not just activate it.
+                .accept_first_mouse(true)
                 .visible(false)
                 .build();
             match built {
