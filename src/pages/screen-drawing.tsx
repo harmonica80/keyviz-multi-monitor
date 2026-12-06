@@ -37,10 +37,11 @@ type Point = { x: number; y: number };
 type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
 /** arrow: 0 single, 1 double, 2 dot at the tail; dash: dashed line; measure: show the length. */
-type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean };
+type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean };
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
   | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
+  | { tool: "poly"; points: Point[]; color: string; width: number; dash: boolean }
   | { tool: "text"; start: Point; text: string; color: string; width: number; outline?: string | null }
   | { tool: "number"; center: Point; value: number; color: string; width: number; rounded?: boolean; label?: number };
 type DrawingCommand =
@@ -127,6 +128,85 @@ const drawTaperedArrow = (
   context.fill();
 };
 
+const MM = 96 / 25.4;
+type ShapeDrawing = Extract<Drawing, { start: Point; end: Point }>;
+
+/** Ruler along start -> end (96 dpi): ticks every mm / mm / 1/16 inch, a number at every major tick. */
+const drawRuler = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => {
+  const dx = drawing.end.x - drawing.start.x;
+  const dy = drawing.end.y - drawing.start.y;
+  const length = Math.hypot(dx, dy);
+  if (length < 2) return;
+  const unit = drawing.style?.unit ?? 1;
+  const thickness = 52;
+  context.translate(drawing.start.x, drawing.start.y);
+  context.rotate(Math.atan2(dy, dx));
+  if (drawing.style?.fill) {
+    context.fillStyle = "#ffffff";
+    context.fillRect(0, 0, length, thickness);
+  }
+  context.lineWidth = 1.5;
+  context.lineCap = "butt";
+  context.strokeRect(0, 0, length, thickness);
+  const step = unit === 2 ? 96 / 16 : MM;
+  const perMajor = unit === 2 ? 16 : 10;
+  const half = unit === 2 ? 8 : 5;
+  context.fillStyle = drawing.color;
+  context.font = '12px "PingFang TC", "Microsoft JhengHei", sans-serif';
+  context.textAlign = "center";
+  context.textBaseline = "top";
+  context.lineWidth = 1;
+  context.beginPath();
+  for (let i = 0; i * step <= length; i += 1) {
+    const x = i * step;
+    const tick = i % perMajor === 0 ? 20 : i % half === 0 ? 14 : 8;
+    context.moveTo(x, 0);
+    context.lineTo(x, tick);
+  }
+  context.stroke();
+  for (let i = perMajor; i * step <= length - 6; i += perMajor) {
+    context.fillText(String(unit === 0 ? i : i / perMajor), i * step, 24);
+  }
+};
+
+/** Half-circle protractor centered on drawing.start: outer scale 0 -> 180, inner 180 -> 0. */
+const drawProtractor = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => {
+  const radius = 180;
+  context.translate(drawing.start.x, drawing.start.y);
+  context.beginPath();
+  context.moveTo(-radius, 0);
+  context.arc(0, 0, radius, Math.PI, Math.PI * 2);
+  context.closePath();
+  if (drawing.style?.fill) {
+    context.fillStyle = "#ffffff";
+    context.fill();
+  }
+  context.lineWidth = 1.5;
+  context.stroke();
+  context.fillStyle = drawing.color;
+  context.lineWidth = 1;
+  context.font = '11px "PingFang TC", "Microsoft JhengHei", sans-serif';
+  context.textAlign = "center";
+  context.textBaseline = "middle";
+  context.beginPath();
+  for (let degree = 0; degree <= 180; degree += 1) {
+    const angle = (-degree * Math.PI) / 180;
+    const tick = degree % 10 === 0 ? 14 : degree % 5 === 0 ? 10 : 6;
+    context.moveTo(Math.cos(angle) * radius, Math.sin(angle) * radius);
+    context.lineTo(Math.cos(angle) * (radius - tick), Math.sin(angle) * (radius - tick));
+  }
+  context.moveTo(-8, 0);
+  context.lineTo(8, 0);
+  context.moveTo(0, -8);
+  context.lineTo(0, 8);
+  context.stroke();
+  for (let degree = 0; degree <= 180; degree += 10) {
+    const angle = (-degree * Math.PI) / 180;
+    context.fillText(String(degree), Math.cos(angle) * (radius - 28), Math.sin(angle) * (radius - 28));
+    context.fillText(String(180 - degree), Math.cos(angle) * (radius - 50), Math.sin(angle) * (radius - 50));
+  }
+};
+
 /** Number marker text: 0 digits, 1 letters (A, B, ... Z, AA), 2 Roman numerals. */
 const numberText = (value: number, label: number) => {
   if (label === 1) {
@@ -161,6 +241,42 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   context.lineWidth = drawing.width;
   context.strokeStyle = drawing.color;
   context.fillStyle = drawing.color;
+
+  if (drawing.tool === "poly") {
+    // Polyline arrow: plain segments, the last one ends in an arrow head.
+    const pts = drawing.points;
+    if (pts.length >= 2) {
+      if (drawing.dash) context.setLineDash([drawing.width * 2.5 + 4, drawing.width * 2 + 4]);
+      context.lineCap = "butt";
+      context.beginPath();
+      context.moveTo(pts[0].x, pts[0].y);
+      for (let i = 1; i < pts.length - 1; i += 1) context.lineTo(pts[i].x, pts[i].y);
+      const last = pts[pts.length - 1];
+      const prev = pts[pts.length - 2];
+      const dx = last.x - prev.x;
+      const dy = last.y - prev.y;
+      const distance = Math.hypot(dx, dy);
+      const headLength = Math.min(Math.max(26, 18 + drawing.width * 2.2), Math.max(distance * 0.6, 2));
+      const ux = distance > 0 ? dx / distance : 1;
+      const uy = distance > 0 ? dy / distance : 0;
+      const baseX = last.x - ux * headLength * 0.8;
+      const baseY = last.y - uy * headLength * 0.8;
+      context.lineTo(baseX, baseY);
+      context.stroke();
+      context.setLineDash([]);
+      const half = headLength * 0.55;
+      const tailX = last.x - ux * headLength;
+      const tailY = last.y - uy * headLength;
+      context.beginPath();
+      context.moveTo(last.x, last.y);
+      context.lineTo(tailX - uy * half, tailY + ux * half);
+      context.lineTo(tailX + uy * half, tailY - ux * half);
+      context.closePath();
+      context.fill();
+    }
+    context.restore();
+    return;
+  }
 
   if ("points" in drawing) {
     if (drawing.points.length < 2) {
@@ -212,6 +328,17 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillText(label, drawing.center.x, drawing.center.y);
+    context.restore();
+    return;
+  }
+
+  if (drawing.tool === "ruler") {
+    drawRuler(context, drawing);
+    context.restore();
+    return;
+  }
+  if (drawing.tool === "protractor") {
+    drawProtractor(context, drawing);
     context.restore();
     return;
   }
@@ -451,7 +578,15 @@ export default function ScreenDrawing() {
   const redoRef = useRef<Drawing[]>([]);
   const numberLookRef = useRef({ rounded: false, label: 0 });
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
-  const extraStylesRef = useRef<number[]>([0, 0, 0, 0]);
+  // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), ruler unit, shape dashed, ruler fill
+  const extraStylesRef = useRef<number[]>([0, 0, 0, 1, 0, 1]);
+  const armedRef = useRef<"ruler" | "poly" | null>(null);
+  const cancelArmed = useCallback(() => {
+    if (armedRef.current) {
+      armedRef.current = null;
+      activeRef.current = null;
+    }
+  }, []);
   const textOutlineRef = useRef<string | null>(null);
   const [radial, setRadial] = useState<{ x: number; y: number } | null>(null);
   const [radialConfig, setRadialConfig] = useState<{ tools: string[]; rightClick: boolean; style: string; colors: string[] }>({
@@ -927,6 +1062,8 @@ export default function ScreenDrawing() {
       const command = event.payload;
       if (command.type === "tool") {
         finishTextEditor(true);
+        cancelArmed();
+        redraw();
         setTool(command.value);
       }
       if (command.type === "color") setColor(command.value);
@@ -1123,7 +1260,60 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (tool === "pointer" || tool === "select") return;
     // Only these tools exist on the web canvas (macOS); the rest are Windows-only for now.
-    if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark"].includes(tool)) return;
+    if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark", "ruler", "protractor"].includes(tool)) return;
+    const extra = extraStylesRef.current;
+    const point = { x: event.clientX, y: event.clientY };
+    if (tool === "ruler") {
+      // First click: start; move the mouse (no button needed); second click: finish.
+      if (armedRef.current === "ruler" && activeRef.current && "end" in activeRef.current) {
+        const active = activeRef.current;
+        if (Math.hypot(active.end.x - active.start.x, active.end.y - active.start.y) >= 8) {
+          drawingsRef.current.push(active);
+          armedRef.current = null;
+          activeRef.current = null;
+          redraw();
+          notifyHistory();
+          void invoke("activate_drawing_toolbar");
+        }
+        return;
+      }
+      armedRef.current = "ruler";
+      activeRef.current = { tool: "ruler", start: point, end: point, color, width, style: { unit: extra[3], fill: extra[5] === 1 } };
+      return;
+    }
+    if (tool === "protractor") {
+      drawingsRef.current.push({ tool: "protractor", start: point, end: point, color, width, style: { fill: extra[5] === 1 } });
+      redraw();
+      notifyHistory();
+      void invoke("activate_drawing_toolbar");
+      return;
+    }
+    if (tool === "arrow" && extra[0] === 3) {
+      // Polyline arrow: every click adds a node; a second click on the last node (or a double click) ends it.
+      const dash = extra[1] === 1;
+      if (armedRef.current === "poly" && activeRef.current && activeRef.current.tool === "poly") {
+        const active = activeRef.current;
+        const committed = active.points.slice(0, -1);
+        const lastNode = committed[committed.length - 1];
+        if (event.detail >= 2 || Math.hypot(point.x - lastNode.x, point.y - lastNode.y) < 10) {
+          if (committed.length >= 2) {
+            drawingsRef.current.push({ ...active, points: committed });
+            notifyHistory();
+          }
+          armedRef.current = null;
+          activeRef.current = null;
+          redraw();
+          void invoke("activate_drawing_toolbar");
+          return;
+        }
+        active.points = [...committed, point, point];
+        redraw();
+        return;
+      }
+      armedRef.current = "poly";
+      activeRef.current = { tool: "poly", points: [point, point], color, width, dash };
+      return;
+    }
     const start = { x: event.clientX, y: event.clientY };
     if (tool === "text") {
       finishTextEditor(true);
@@ -1161,7 +1351,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       return;
     }
     event.currentTarget.setPointerCapture(event.pointerId);
-    const [arrowKind, arrowDash, lineBits, shapeDash] = extraStylesRef.current;
+    const [arrowKind, arrowDash, lineBits, , shapeDash] = extraStylesRef.current;
     const style: ShapeStyle | undefined =
       tool === "arrow" ? { arrow: arrowKind, dash: arrowDash === 1 }
         : tool === "line" ? { measure: (lineBits & 1) === 1, dash: (lineBits & 2) === 2 }
@@ -1192,13 +1382,23 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     if (!activeRef.current) return;
     const point = { x: event.clientX, y: event.clientY };
+    if (armedRef.current === "poly" && activeRef.current.tool === "poly") {
+      activeRef.current.points[activeRef.current.points.length - 1] = point;
+      redraw();
+      return;
+    }
+    if (armedRef.current === "ruler" && "end" in activeRef.current) {
+      activeRef.current.end = point;
+      redraw();
+      return;
+    }
     if ("points" in activeRef.current) activeRef.current.points.push(point);
     else if ("end" in activeRef.current) activeRef.current.end = point;
     redraw();
   };
 
   const finishDrawing = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!activeRef.current) return;
+    if (!activeRef.current || armedRef.current) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);
     }

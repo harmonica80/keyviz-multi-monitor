@@ -19,7 +19,7 @@ struct State {
     width: i32,
     number_rounded: bool,
     number_label: u8,
-    extra: [u8; 4],
+    extra: [u8; 6],
     text_outline: Option<String>,
     rects: Vec<(i32, i32, i32, i32)>,
     radial_tools: Vec<String>,
@@ -41,7 +41,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     width: 0,
     number_rounded: false,
     number_label: 0,
-    extra: [0; 4],
+    extra: [0; 6],
     text_outline: None,
     rects: Vec::new(),
     radial_tools: Vec::new(),
@@ -240,14 +240,14 @@ pub fn set_width(app: &AppHandle, width: i32) {
 }
 
 /// Arrow style (0 single, 1 double, 2 dot, 3 polyline), arrow dashed, line style (bit 0 measuring,
-/// bit 1 dashed), rectangle / ellipse dashed.
-pub fn set_extra_styles(app: &AppHandle, arrow: u8, arrow_dash: u8, line: u8, shape_dash: u8) {
+/// bit 1 dashed), ruler unit (0 mm, 1 cm, 2 inch), rectangle / ellipse dashed, ruler fill.
+pub fn set_extra_styles(app: &AppHandle, values: [u8; 6]) {
     let count = {
         let mut state = state();
-        state.extra = [arrow, arrow_dash, line, shape_dash];
+        state.extra = values;
         state.count
     };
-    emit_command(app, count, json!({ "type": "extraStyles", "values": [arrow, arrow_dash, line, shape_dash] }));
+    emit_command(app, count, json!({ "type": "extraStyles", "values": values }));
 }
 
 /// Outline color of text drawings (`None` = no outline).
