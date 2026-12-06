@@ -536,6 +536,28 @@ export default function ScreenDrawing() {
   /** Dragging ends: near the top/bottom edge of a screen the toolbar becomes horizontal. */
   const handleToolbarDrag = useCallback(async () => {
     await invoke("start_drawing_toolbar_drag").catch(console.error);
+    // On macOS starting the drag returns at once (on Windows it returns when the button is
+    // released), so wait until the window has stopped moving before deciding where it was dropped.
+    if (/Mac/i.test(navigator.userAgent)) {
+      const win = getCurrentWindow();
+      const begin = Date.now();
+      let last = await win.outerPosition();
+      let moved = false;
+      let still = 0;
+      while (Date.now() - begin < 60000) {
+        await new Promise((resolve) => window.setTimeout(resolve, 80));
+        const now = await win.outerPosition();
+        if (now.x !== last.x || now.y !== last.y) {
+          moved = true;
+          still = 0;
+          last = now;
+        } else {
+          still += 1;
+        }
+        if (!moved && Date.now() - begin > 1500) return;
+        if (moved && still >= 5) break;
+      }
+    }
     verifyBurstRef.current();
     try {
       const [cursor, monitors] = await Promise.all([cursorPosition(), availableMonitors()]);
