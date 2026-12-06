@@ -254,7 +254,10 @@ fn raise_topmost(window: &tauri::WebviewWindow) {
 }
 
 #[cfg(not(target_os = "windows"))]
-fn raise_topmost(_window: &tauri::WebviewWindow) {}
+fn raise_topmost(window: &tauri::WebviewWindow) {
+    // Above the drawing toolbar (level 25) and the canvases.
+    crate::app::mac_drawing::set_window_level(window, 26);
+}
 
 /// The monitor under the mouse pointer (where the toolbar button was pressed) as
 /// `(x, y, width, height)` in screen pixels; `None` when it cannot be found.

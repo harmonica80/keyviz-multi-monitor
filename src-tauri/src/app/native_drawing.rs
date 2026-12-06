@@ -6475,8 +6475,11 @@ pub use platform::*;
 mod platform_stub {
     use tauri::AppHandle;
 
+    /// Non-Windows: drawing runs on web canvases (see `mac_drawing.rs`).
     #[derive(Clone, Default)]
-    pub struct NativeDrawingOverlay;
+    pub struct NativeDrawingOverlay {
+        app: Option<AppHandle>,
+    }
 
     #[derive(Clone, Copy)]
     pub enum NativeTool {
@@ -6565,8 +6568,8 @@ mod platform_stub {
     }
 
     impl NativeDrawingOverlay {
-        pub fn new(_app: &AppHandle) -> Self {
-            Self
+        pub fn new(app: &AppHandle) -> Self {
+            Self { app: Some(app.clone()) }
         }
         pub fn diagnostics(&self) -> NativeDrawingSnapshot {
             NativeDrawingSnapshot {
@@ -6581,12 +6584,17 @@ mod platform_stub {
         }
         pub fn show(
             &self,
-            _monitors: Vec<(i32, i32, i32, i32)>,
+            monitors: Vec<(i32, i32, i32, i32)>,
             _toolbar_passthrough: Option<(i32, i32, i32, i32)>,
         ) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::show(app, monitors); }
         }
-        pub fn hide(&self) {}
-        pub fn set_tool(&self, _tool: NativeTool) {}
+        pub fn hide(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::hide(app); }
+        }
+        pub fn set_tool(&self, tool: NativeTool) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_tool(app, tool.as_str()); }
+        }
         pub fn prepare_for_settings(&self) -> Result<(), String> { Ok(()) }
         pub fn set_toolbar_hidden(&self, _hidden: bool) {}
         pub fn request_pointer_radial(&self) {}
@@ -6594,15 +6602,25 @@ mod platform_stub {
         pub fn configure_radial(&self, _shortcut: Vec<String>, _tools: Vec<String>, _right_click: bool, _style: String, _colors: Vec<String>) -> Result<(), String> { Ok(()) }
         pub fn radial_menu_action(&self, _cancel: bool) -> Result<(), String> { Ok(()) }
         pub fn set_hover_edit(&self, _preferences: std::collections::HashMap<String, bool>) {}
-        pub fn set_color(&self, _color: &str) {}
-        pub fn set_width(&self, _width: i32) {}
+        pub fn set_color(&self, color: &str) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_color(app, color); }
+        }
+        pub fn set_width(&self, width: i32) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_width(app, width); }
+        }
         pub fn set_number_rounded(&self, _rounded: bool, _label: u8) {}
         pub fn set_extra_styles(&self, _arrow: u8, _arrow_dash: u8, _line: u8, _ruler: u8, _shape_dash: u8, _ruler_fill: u8) {}
         pub fn set_text_outline(&self, _color: Option<String>) {}
-        pub fn clear(&self) {}
-        pub fn undo(&self) {}
+        pub fn clear(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::clear(app); }
+        }
+        pub fn undo(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::undo(app); }
+        }
         pub fn history_shortcut(&self, _redo: bool) {}
-        pub fn redo(&self) {}
+        pub fn redo(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::redo(app); }
+        }
         pub fn recover(&self) {}
         pub fn set_zoom(&self, _enable: Option<bool>, _close_on_exit: bool) {}
         pub fn export_monitor_count(&self) -> Result<usize, String> { Ok(0) }
@@ -6618,13 +6636,19 @@ mod platform_stub {
         }
         pub fn toggle_group(&self) {}
         pub fn delete_selection_or_clear(&self) {}
-        pub fn set_click_through(&self, _enabled: bool) {}
+        pub fn set_click_through(&self, enabled: bool) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_click_through(app, enabled); }
+        }
         pub fn set_toolbar_passthrough(&self, _bounds: Option<(i32, i32, i32, i32)>) {}
         pub fn focus(&self) {}
-        pub fn raise(&self) {}
+        pub fn raise(&self) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::raise(app); }
+        }
         pub fn raise_if_demoted(&self) {}
         pub fn resync_after_snip(&self) {}
-        pub fn resize(&self, _monitors: Vec<(i32, i32, i32, i32)>) {}
+        pub fn resize(&self, monitors: Vec<(i32, i32, i32, i32)>) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::resize(app, monitors); }
+        }
         pub fn pointer_down(&self, _x: i32, _y: i32) {}
         pub fn pointer_move(&self, _x: i32, _y: i32) {}
         pub fn pointer_up(&self, _x: i32, _y: i32) {}

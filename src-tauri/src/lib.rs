@@ -321,7 +321,11 @@ fn keep_drawing_toolbar_above_canvas(app: &AppHandle) -> Result<(), String> {
     }
 
     #[cfg(not(target_os = "windows"))]
-    toolbar.set_always_on_top(true).map_err(|error| error.to_string())?;
+    {
+        toolbar.set_always_on_top(true).map_err(|error| error.to_string())?;
+        // Above the drawing canvases (macOS window levels).
+        app::mac_drawing::set_window_level(&toolbar, 25);
+    }
 
     Ok(())
 }
@@ -1396,6 +1400,8 @@ pub fn run() {
             app::confirm::confirm_dialog_answer,
             app::confirm::set_exit_prefs,
             app::snip::snip_start,
+            app::mac_drawing::mac_drawing_push,
+            app::mac_drawing::mac_drawing_state,
             app::snip::snip_get_image,
             app::snip::snip_cancel,
             app::snip::snip_action,

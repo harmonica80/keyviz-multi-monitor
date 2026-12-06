@@ -142,7 +142,7 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   }
 
   if (drawing.tool === "text") {
-    context.font = `${Math.max(18, drawing.width * 4)}px "Microsoft JhengHei", sans-serif`;
+    context.font = `${Math.max(18, drawing.width * 4)}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
     context.fillText(drawing.text, drawing.start.x, drawing.start.y);
     context.restore();
     return;
@@ -154,7 +154,7 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     context.arc(drawing.center.x, drawing.center.y, radius, 0, Math.PI * 2);
     context.fill();
     context.fillStyle = "#ffffff";
-    context.font = `${drawing.value >= 100 ? radius : Math.max(16, radius * 1.2)}px "Microsoft JhengHei", sans-serif`;
+    context.font = `${drawing.value >= 100 ? radius : Math.max(16, radius * 1.2)}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
     context.textAlign = "center";
     context.textBaseline = "middle";
     context.fillText(String(drawing.value), drawing.center.x, drawing.center.y);
@@ -336,7 +336,14 @@ export default function ScreenDrawing() {
   const toolbarColors = useDrawingToolbar((state) => state.toolbarColors);
   const zoomShortcutLabel = formatShortcut(drawingZoomShortcut);
 
-  const notifyHistory = useCallback(() => {}, []);
+  // Canvas mode (macOS): which screen's canvas this window is, and the strokes undone so far.
+  const canvasIndex = Number(new URLSearchParams(window.location.search).get("i") ?? 0) || 0;
+  const redoRef = useRef<Drawing[]>([]);
+  /** A stroke was finished here: tell the native side so undo / redo work across screens. */
+  const notifyHistory = useCallback(() => {
+    redoRef.current = [];
+    void invoke("mac_drawing_push", { index: canvasIndex }).catch(console.error);
+  }, [canvasIndex]);
 
   useEffect(() => {
     if (!isToolbar) return;
@@ -772,6 +779,14 @@ export default function ScreenDrawing() {
 
     window.setTimeout(resizeCanvas, 100);
     window.addEventListener("resize", resizeCanvas);
+    // Start in the toolbar's current tool / color / width.
+    void invoke<{ tool: Tool; color: string; width: number }>("mac_drawing_state")
+      .then((initial) => {
+        setTool(initial.tool);
+        if (initial.color) setColor(initial.color);
+        if (initial.width > 0) setWidth(initial.width);
+      })
+      .catch(console.error);
     const commandListener = listen<DrawingCommand>("drawing-command", (event) => {
       const command = event.payload;
       if (command.type === "tool") {
@@ -783,15 +798,20 @@ export default function ScreenDrawing() {
       if (command.type === "clear") {
         updateTextEditor(null);
         drawingsRef.current = [];
+        redoRef.current = [];
         activeRef.current = null;
         nextNumberRef.current = 1;
         redraw();
-        notifyHistory();
       }
       if (command.type === "undo") {
-        drawingsRef.current.pop();
+        const undone = drawingsRef.current.pop();
+        if (undone) redoRef.current.push(undone);
         redraw();
-        notifyHistory();
+      }
+      if (command.type === "redo") {
+        const restored = redoRef.current.pop();
+        if (restored) drawingsRef.current.push(restored);
+        redraw();
       }
     });
     const closeListener = listen("drawing-close-request", () => {
@@ -804,13 +824,10 @@ export default function ScreenDrawing() {
       }
       if (shortcutMatchesEvent(event, drawingUndoShortcut)) {
         event.preventDefault();
-        drawingsRef.current.pop();
-        redraw();
-        notifyHistory();
+        void invoke("drawing_undo").catch(console.error);
       }
     };
     window.addEventListener("keydown", onKeyDown);
-    void invoke("set_drawing_click_through", { enabled: true });
     return () => {
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("keydown", onKeyDown);
@@ -957,6 +974,8 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (tool === "pointer" || tool === "select") return;
+    // Only these tools exist on the web canvas (macOS); the rest are Windows-only for now.
+    if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark"].includes(tool)) return;
     const start = { x: event.clientX, y: event.clientY };
     if (tool === "text") {
       finishTextEditor(true);
