@@ -6654,8 +6654,25 @@ mod platform_stub {
         pub fn pointer_up(&self, _x: i32, _y: i32) {}
     }
 
-    pub fn parse_tool(_value: &str) -> Option<NativeTool> {
-        None
+    pub fn parse_tool(value: &str) -> Option<NativeTool> {
+        match value {
+            "pointer" => Some(NativeTool::Pointer),
+            "select" => Some(NativeTool::Select),
+            "pen" => Some(NativeTool::Pen),
+            "eraser" => Some(NativeTool::Eraser),
+            "line" => Some(NativeTool::Line),
+            "arrow" => Some(NativeTool::Arrow),
+            "rectangle" => Some(NativeTool::Rectangle),
+            "ellipse" => Some(NativeTool::Ellipse),
+            "text" => Some(NativeTool::Text),
+            "number" => Some(NativeTool::Number),
+            "check-mark" => Some(NativeTool::CheckMark),
+            "cross-mark" => Some(NativeTool::CrossMark),
+            "mosaic" => Some(NativeTool::Mosaic),
+            "ruler" => Some(NativeTool::Ruler),
+            "protractor" => Some(NativeTool::Protractor),
+            _ => None,
+        }
     }
 
     pub fn radial_consumes_close() -> bool {
