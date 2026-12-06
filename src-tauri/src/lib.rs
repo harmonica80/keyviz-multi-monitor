@@ -155,6 +155,13 @@ fn create_drawing_toolbar(
         (builder.build().map_err(|error| error.to_string())?, true)
     };
 
+    // The builder position is in logical pixels but the coordinates are physical: on a Retina
+    // screen that put the toolbar far off to the right. Place it in physical pixels instead.
+    #[cfg(not(target_os = "windows"))]
+    if is_new || reposition {
+        let _ = toolbar.set_position(tauri::PhysicalPosition::new(toolbar_x, toolbar_y));
+    }
+
     #[cfg(target_os = "windows")]
     {
         use windows::Win32::Foundation::HWND;
@@ -263,7 +270,12 @@ fn drawing_toolbar_open_position(app: &AppHandle, side: &str) -> Result<(i32, i3
     } else {
         primary.position().x + primary.size().width as i32 - toolbar_width - margin
     };
-    let toolbar_y = primary.position().y + margin;
+    // Below the macOS menu bar (the work area starts under it); elsewhere it equals the monitor.
+    #[cfg(target_os = "macos")]
+    let top_edge = primary.work_area().position.y.max(primary.position().y);
+    #[cfg(not(target_os = "macos"))]
+    let top_edge = primary.position().y;
+    let toolbar_y = top_edge + margin;
     let toolbar_height = (primary.size().height.saturating_sub(16)).min(820);
     Ok((toolbar_x, toolbar_y, toolbar_height))
 }
