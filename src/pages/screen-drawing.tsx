@@ -219,29 +219,43 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
     if (kind === 0 && !style?.dash) {
       drawTaperedArrow(context, drawing.start, drawing.end, drawing.width);
     } else {
-      // Double / dot / dashed arrows: a (dashed) shaft with filled heads.
-      const head = (from: Point, to: Point) => {
-        const angle = Math.atan2(to.y - from.y, to.x - from.x);
-        const size = Math.max(14, 10 + drawing.width * 2);
+      // Double / dot / dashed arrows: a (dashed) shaft that stops at the head bases, so the
+      // round line ends do not poke out of the pointed tips, plus big filled heads.
+      const dx = drawing.end.x - drawing.start.x;
+      const dy = drawing.end.y - drawing.start.y;
+      const distance = Math.hypot(dx, dy);
+      if (distance >= 2) {
+        const ux = dx / distance;
+        const uy = dy / distance;
+        const headLength = Math.min(Math.max(26, 18 + drawing.width * 2.2), distance * 0.45);
+        const headHalf = headLength * 0.55;
+        const head = (tipX: number, tipY: number, dirX: number, dirY: number) => {
+          const baseX = tipX - dirX * headLength;
+          const baseY = tipY - dirY * headLength;
+          context.beginPath();
+          context.moveTo(tipX, tipY);
+          context.lineTo(baseX - dirY * headHalf, baseY + dirX * headHalf);
+          context.lineTo(baseX + dirY * headHalf, baseY - dirX * headHalf);
+          context.closePath();
+          context.fill();
+        };
+        const overlap = headLength * 0.8;
+        const shaftStart = kind === 1 ? { x: drawing.start.x + ux * overlap, y: drawing.start.y + uy * overlap } : drawing.start;
+        const shaftEnd = { x: drawing.end.x - ux * overlap, y: drawing.end.y - uy * overlap };
+        context.lineCap = "butt";
+        if (style?.dash) context.setLineDash([drawing.width * 2.5 + 4, drawing.width * 2 + 4]);
         context.beginPath();
-        context.moveTo(to.x, to.y);
-        context.lineTo(to.x - size * Math.cos(angle - 0.4), to.y - size * Math.sin(angle - 0.4));
-        context.lineTo(to.x - size * Math.cos(angle + 0.4), to.y - size * Math.sin(angle + 0.4));
-        context.closePath();
-        context.fill();
-      };
-      if (style?.dash) context.setLineDash([drawing.width * 2.5 + 4, drawing.width * 2 + 4]);
-      context.beginPath();
-      context.moveTo(drawing.start.x, drawing.start.y);
-      context.lineTo(drawing.end.x, drawing.end.y);
-      context.stroke();
-      context.setLineDash([]);
-      head(drawing.start, drawing.end);
-      if (kind === 1) head(drawing.end, drawing.start);
-      if (kind === 2) {
-        context.beginPath();
-        context.arc(drawing.start.x, drawing.start.y, Math.max(4, drawing.width * 1.6), 0, Math.PI * 2);
-        context.fill();
+        context.moveTo(shaftStart.x, shaftStart.y);
+        context.lineTo(shaftEnd.x, shaftEnd.y);
+        context.stroke();
+        context.setLineDash([]);
+        head(drawing.end.x, drawing.end.y, ux, uy);
+        if (kind === 1) head(drawing.start.x, drawing.start.y, -ux, -uy);
+        if (kind === 2) {
+          context.beginPath();
+          context.arc(drawing.start.x, drawing.start.y, Math.max(5, drawing.width * 1.8), 0, Math.PI * 2);
+          context.fill();
+        }
       }
     }
     context.restore();
@@ -287,7 +301,7 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   context.stroke();
   context.setLineDash([]);
   if (drawing.tool === "line" && style?.measure) {
-    // Measuring line: end ticks and the length in screen pixels.
+    // Measuring line: end ticks only (no number).
     const angle = Math.atan2(drawing.end.y - drawing.start.y, drawing.end.x - drawing.start.x);
     const tick = 8 + drawing.width;
     context.beginPath();
@@ -296,11 +310,6 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
       context.lineTo(point.x + Math.sin(angle) * tick, point.y - Math.cos(angle) * tick);
     }
     context.stroke();
-    const length = Math.round(Math.hypot(drawing.end.x - drawing.start.x, drawing.end.y - drawing.start.y));
-    context.font = '16px "PingFang TC", "Microsoft JhengHei", sans-serif';
-    context.textAlign = "center";
-    context.textBaseline = "bottom";
-    context.fillText(`${length} px`, (drawing.start.x + drawing.end.x) / 2, (drawing.start.y + drawing.end.y) / 2 - tick);
   }
   context.restore();
 };

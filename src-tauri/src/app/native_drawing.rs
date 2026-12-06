@@ -6623,7 +6623,9 @@ mod platform_stub {
         pub fn undo(&self) {
             if let Some(app) = &self.app { crate::app::mac_drawing::undo(app); }
         }
-        pub fn history_shortcut(&self, _redo: bool) {}
+        pub fn history_shortcut(&self, redo: bool) {
+            if redo { self.redo(); } else { self.undo(); }
+        }
         pub fn redo(&self) {
             if let Some(app) = &self.app { crate::app::mac_drawing::redo(app); }
         }
@@ -6641,7 +6643,10 @@ mod platform_stub {
             Err("Layer tests are available on Windows only".into())
         }
         pub fn toggle_group(&self) {}
-        pub fn delete_selection_or_clear(&self) {}
+        pub fn delete_selection_or_clear(&self) {
+            // No object selection on the web canvas yet: Delete clears everything.
+            self.clear();
+        }
         pub fn set_click_through(&self, enabled: bool) {
             if let Some(app) = &self.app { crate::app::mac_drawing::set_click_through(app, enabled); }
         }
