@@ -7,6 +7,7 @@
     "settings",
     "drawing",
     "drawing-toolbar",
+    "drawing-canvas-*",
     "snip",
     "pin-*",
     "confirm-*"
