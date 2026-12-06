@@ -310,6 +310,68 @@ fn open_selection_window(app: &AppHandle, left: i32, top: i32, width: u32, heigh
     Ok(())
 }
 
+/// macOS: freezes every monitor with `screencapture` and stitches them into one session
+/// (physical pixels, same coordinate space the selection window uses).
+#[cfg(target_os = "macos")]
+fn capture_screen_mac(app: &AppHandle) -> Result<(i32, i32, u32, u32), String> {
+    let monitors = app.available_monitors().map_err(|e| e.to_string())?;
+    if monitors.is_empty() {
+        return Err("No monitor found".into());
+    }
+    let left = monitors.iter().map(|m| m.position().x).min().unwrap_or(0);
+    let top = monitors.iter().map(|m| m.position().y).min().unwrap_or(0);
+    let right = monitors.iter().map(|m| m.position().x + m.size().width as i32).max().unwrap_or(0);
+    let bottom = monitors.iter().map(|m| m.position().y + m.size().height as i32).max().unwrap_or(0);
+    let (width, height) = ((right - left) as u32, (bottom - top) as u32);
+    let mut composite = vec![0u32; width as usize * height as usize];
+    let mut any_content = false;
+    for (index, monitor) in monitors.iter().enumerate() {
+        let scale = monitor.scale_factor().max(1.0);
+        let (mx, my) = (monitor.position().x, monitor.position().y);
+        let (mw, mh) = (monitor.size().width, monitor.size().height);
+        let file = std::env::temp_dir().join(format!("keyviz_snip_{}_{index}.png", std::process::id()));
+        let rect = format!(
+            "{},{},{},{}",
+            (f64::from(mx) / scale).round(),
+            (f64::from(my) / scale).round(),
+            (f64::from(mw) / scale).round(),
+            (f64::from(mh) / scale).round()
+        );
+        let status = std::process::Command::new("/usr/sbin/screencapture")
+            .args(["-x", "-t", "png", "-R", &rect])
+            .arg(&file)
+            .status()
+            .map_err(|e| e.to_string())?;
+        let bytes = std::fs::read(&file);
+        let _ = std::fs::remove_file(&file);
+        let bytes = match bytes {
+            Ok(bytes) if status.success() => bytes,
+            _ => return Err("Screen capture failed. Allow Keyviz in System Settings > Privacy & Security > Screen Recording, then restart Keyviz".into()),
+        };
+        let (iw, ih, rgba) = export_io::decode_png(&bytes)?;
+        if iw == 0 || ih == 0 {
+            continue;
+        }
+        any_content = true;
+        for y in 0..mh {
+            let sy = ((u64::from(y) * u64::from(ih)) / u64::from(mh.max(1))) as usize;
+            let dy = (my - top) as usize + y as usize;
+            for x in 0..mw {
+                let sx = ((u64::from(x) * u64::from(iw)) / u64::from(mw.max(1))) as usize;
+                let p = (sy * iw as usize + sx) * 4;
+                let dx = (mx - left) as usize + x as usize;
+                composite[dy * width as usize + dx] =
+                    (u32::from(rgba[p]) << 16) | (u32::from(rgba[p + 1]) << 8) | u32::from(rgba[p + 2]);
+            }
+        }
+    }
+    if !any_content {
+        return Err("Screen capture failed".into());
+    }
+    set_session(SnipSession { left, top, width, height, raw: composite.clone(), composite, items: Vec::new(), dir: None });
+    Ok((left, top, width, height))
+}
+
 #[tauri::command]
 pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
@@ -321,6 +383,12 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
             let state = state.lock().map_err(|e| e.to_string())?;
             state.drawing_overlay.clone()
         };
+        #[cfg(target_os = "macos")]
+        let (left, top, width, height) = {
+            let _ = &overlay;
+            capture_screen_mac(&app)?
+        };
+        #[cfg(not(target_os = "macos"))]
         let (left, top, width, height) = overlay.snip_capture()?;
         if let Ok(mut slot) = SESSION.lock() {
             if let Some(session) = slot.as_mut() {

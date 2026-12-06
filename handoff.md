@@ -310,3 +310,8 @@
 - `snip.rs` `snip_action` 的 `"json"` 分支新增 `remember_capture`（與 png／copy／pin 相同，影像為 `region_rgba`）。
 
 - 已發佈為正式版 v1.0.63（含 v1.0.60～v1.0.62；main fast-forward，workflow_dispatch release_tag=v1.0.63）。
+
+## Mac 版（claude-mac-1.0.64 分支，僅 macOS，Windows 路徑不變）
+- 第一階段：截圖＋釘選。`snip.rs` 的 `capture_screen_mac`（`#[cfg(target_os="macos")]`）用 `/usr/sbin/screencapture -x -R` 逐螢幕擷取後拼成 `SnipSession`，其餘選取視窗／儲存／複製／釘選／歷史沿用共用程式碼。
+- 需要「螢幕錄製」權限；App 未簽署，首次需「仍要打開」。尚未在實機驗證，待虛擬 Mac 回報。
+- 後續：第二階段基本繪圖工具列（canvas 覆蓋層）、第三階段進階工具。
