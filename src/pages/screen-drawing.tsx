@@ -56,6 +56,12 @@ type DrawingCommand =
   | { type: "radialOpen"; x: number; y: number }
   | { type: "radialClose" }
   | { type: "group" }
+  | { type: "deleteSelection" }
+  | { type: "deselect" }
+  | { type: "collect" }
+  | { type: "loadJson"; hasImage: boolean; width: number; height: number; drawings: Drawing[] }
+  | { type: "closeOpened" }
+  | { type: "zoom"; enabled: boolean }
   | { type: "undo" }
   | { type: "redo" };
 type ToolChangedPayload = { tool: Tool };
@@ -479,6 +485,68 @@ const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   context.restore();
 };
 
+
+type Bounds = { x1: number; y1: number; x2: number; y2: number };
+type Action =
+  | { kind: "add"; drawing?: Drawing }
+  | { kind: "delete"; items: { index: number; drawing: Drawing }[] }
+  | { kind: "move"; indices: number[]; dx: number; dy: number }
+  | { kind: "recolor"; items: { index: number; from: string; to: string }[] };
+
+const measureContext = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
+
+/** Calls `visit` with every point of a drawing (the points are changed in place). */
+const forEachPoint = (drawing: Drawing, visit: (point: Point) => void) => {
+  if ("points" in drawing) drawing.points.forEach(visit);
+  else if ("center" in drawing) visit(drawing.center);
+  else if ("end" in drawing) { visit(drawing.start); visit(drawing.end); }
+  else visit(drawing.start);
+};
+
+const drawingBounds = (drawing: Drawing): Bounds => {
+  const pad = Math.max(4, drawing.width / 2 + 3);
+  if (drawing.tool === "text") {
+    const size = Math.max(18, drawing.width * 4);
+    let textWidth = drawing.text.length * size * 0.6;
+    if (measureContext) {
+      measureContext.font = `${size}px "PingFang TC", "Microsoft JhengHei", sans-serif`;
+      textWidth = measureContext.measureText(drawing.text).width;
+    }
+    return { x1: drawing.start.x - 2, y1: drawing.start.y - size, x2: drawing.start.x + textWidth + 2, y2: drawing.start.y + size * 0.3 };
+  }
+  if (drawing.tool === "number") {
+    const radius = 14 + drawing.width * 2;
+    return { x1: drawing.center.x - radius, y1: drawing.center.y - radius, x2: drawing.center.x + radius, y2: drawing.center.y + radius };
+  }
+  const xs: number[] = [];
+  const ys: number[] = [];
+  forEachPoint(drawing, (point) => { xs.push(point.x); ys.push(point.y); });
+  const extra = drawing.tool === "ruler" || drawing.tool === "protractor" ? 24 : pad;
+  return { x1: Math.min(...xs) - extra, y1: Math.min(...ys) - extra, x2: Math.max(...xs) + extra, y2: Math.max(...ys) + extra };
+};
+
+const distanceToSegment = (p: Point, a: Point, b: Point) => {
+  const dx = b.x - a.x;
+  const dy = b.y - a.y;
+  const lengthSquared = dx * dx + dy * dy;
+  const t = lengthSquared === 0 ? 0 : Math.max(0, Math.min(1, ((p.x - a.x) * dx + (p.y - a.y) * dy) / lengthSquared));
+  return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
+};
+
+const hitDrawing = (drawing: Drawing, point: Point) => {
+  if (drawing.tool === "eraser") return false;
+  const reach = Math.max(8, drawing.width / 2 + 6);
+  if (drawing.tool === "pen" || drawing.tool === "poly") {
+    const pts = drawing.points;
+    if (pts.length === 1) return Math.hypot(point.x - pts[0].x, point.y - pts[0].y) <= reach;
+    for (let i = 1; i < pts.length; i += 1) if (distanceToSegment(point, pts[i - 1], pts[i]) <= reach) return true;
+    return false;
+  }
+  if (drawing.tool === "line" || drawing.tool === "arrow") return distanceToSegment(point, drawing.start, drawing.end) <= reach;
+  const b = drawingBounds(drawing);
+  return point.x >= b.x1 && point.x <= b.x2 && point.y >= b.y1 && point.y <= b.y2;
+};
+
 export default function ScreenDrawing() {
   const { t } = useTranslation();
   const mode = new URLSearchParams(window.location.search).get("mode");
@@ -608,7 +676,18 @@ export default function ScreenDrawing() {
 
   // Canvas mode (macOS): which screen's canvas this window is, and the strokes undone so far.
   const canvasIndex = Number(new URLSearchParams(window.location.search).get("i") ?? 0) || 0;
-  const redoRef = useRef<Drawing[]>([]);
+  const histRef = useRef<Action[]>([]);
+  const redoActRef = useRef<Action[]>([]);
+  const selectedRef = useRef<number[]>([]);
+  const dragRef = useRef<
+    | { kind: "move"; last: Point; dx: number; dy: number }
+    | { kind: "box"; start: Point; end: Point }
+    | null
+  >(null);
+  const hoverEditRef = useRef(false);
+  /** Screen magnifier: a snapshot of this screen shown enlarged around the cursor. */
+  const zoomRef = useRef<{ bitmap: ImageBitmap; level: number; x: number; y: number } | null>(null);
+  const backgroundRef = useRef<ImageBitmap | null>(null);
   const numberLookRef = useRef({ rounded: false, label: 0 });
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), ruler unit, shape dashed, ruler fill
@@ -641,10 +720,26 @@ export default function ScreenDrawing() {
     void invoke("mac_drawing_radial_closed").catch(console.error);
   }, []);
   /** A stroke was finished here: tell the native side so undo / redo work across screens. */
-  const notifyHistory = useCallback(() => {
-    redoRef.current = [];
+  const notifyHistory = useCallback((action: Action = { kind: "add" }) => {
+    histRef.current.push(action);
+    redoActRef.current = [];
     void invoke("mac_drawing_push", { index: canvasIndex }).catch(console.error);
   }, [canvasIndex]);
+  /** Tells the toolbar / native side how many objects are selected on this screen. */
+  const reportSelection = useCallback(() => {
+    const list = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
+    const colors = new Set(list.map((item) => item.color));
+    void invoke("mac_drawing_selection", {
+      index: canvasIndex,
+      count: list.length,
+      color: colors.size === 1 ? [...colors][0] : null,
+    }).catch(console.error);
+  }, [canvasIndex]);
+  const clearSelection = useCallback(() => {
+    if (selectedRef.current.length === 0) return;
+    selectedRef.current = [];
+    reportSelection();
+  }, [reportSelection]);
 
   useEffect(() => {
     if (!isToolbar) return;
@@ -677,8 +772,44 @@ export default function ScreenDrawing() {
     const context = canvas?.getContext("2d");
     if (!canvas || !context) return;
     context.clearRect(0, 0, canvas.width, canvas.height);
+    const zoom = zoomRef.current;
+    if (zoom) {
+      // The point under the cursor stays under the cursor; the screen edges stay reachable.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const sw = w / zoom.level;
+      const sh = h / zoom.level;
+      const sx = zoom.x - zoom.x / zoom.level;
+      const sy = zoom.y - zoom.y / zoom.level;
+      const k = zoom.bitmap.width / Math.max(1, w);
+      context.drawImage(zoom.bitmap, sx * k, sy * k, sw * k, sh * k, 0, 0, w, h);
+      return;
+    }
+    if (backgroundRef.current) context.drawImage(backgroundRef.current, 0, 0, window.innerWidth, window.innerHeight);
     drawingsRef.current.forEach((drawing) => renderDrawing(context, drawing));
     if (activeRef.current) renderDrawing(context, activeRef.current);
+    // Selection frames and the rubber band of a box selection.
+    context.save();
+    context.lineWidth = 1.5;
+    context.strokeStyle = "#3b82f6";
+    context.setLineDash([6, 4]);
+    selectedRef.current.forEach((index) => {
+      const drawing = drawingsRef.current[index];
+      if (!drawing) return;
+      const b = drawingBounds(drawing);
+      context.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
+    });
+    const drag = dragRef.current;
+    if (drag && drag.kind === "box") {
+      context.fillStyle = "rgba(59,130,246,0.12)";
+      const x = Math.min(drag.start.x, drag.end.x);
+      const y = Math.min(drag.start.y, drag.end.y);
+      const w = Math.abs(drag.end.x - drag.start.x);
+      const h = Math.abs(drag.end.y - drag.start.y);
+      context.fillRect(x, y, w, h);
+      context.strokeRect(x, y, w, h);
+    }
+    context.restore();
   }, []);
 
   const updateTextEditor = useCallback((editor: TextEditor | null) => {
@@ -1107,11 +1238,29 @@ export default function ScreenDrawing() {
       if (command.type === "tool") {
         finishTextEditor(true);
         cancelArmed();
+        dragRef.current = null;
+        clearSelection();
         redraw();
         setTool(command.value);
         if (command.value === "mosaic") void loadMosaicSource();
       }
-      if (command.type === "color") setColor(command.value);
+      if (command.type === "color") {
+        setColor(command.value);
+        // With objects selected, the color applies to them.
+        if (selectedRef.current.length > 0) {
+          const items: { index: number; from: string; to: string }[] = [];
+          selectedRef.current.forEach((index) => {
+            const drawing = drawingsRef.current[index];
+            if (drawing && drawing.color !== command.value) {
+              items.push({ index, from: drawing.color, to: command.value });
+              drawing.color = command.value;
+            }
+          });
+          if (items.length > 0) notifyHistory({ kind: "recolor", items });
+          reportSelection();
+          redraw();
+        }
+      }
       if (command.type === "width") setWidth(command.value);
       if (command.type === "textOutline") textOutlineRef.current = command.value;
       if (command.type === "radialConfig") setRadialConfig(command);
@@ -1119,29 +1268,178 @@ export default function ScreenDrawing() {
       if (command.type === "radialClose") setRadial(null);
       if (command.type === "extraStyles") extraStylesRef.current = command.values;
       if (command.type === "numberStyle") numberLookRef.current = { rounded: command.rounded, label: command.label };
-      if (command.type === "clear") {
+      const resetAll = () => {
         updateTextEditor(null);
         drawingsRef.current = [];
-        redoRef.current = [];
+        histRef.current = [];
+        redoActRef.current = [];
+        selectedRef.current = [];
         activeRef.current = null;
+        dragRef.current = null;
         nextNumberRef.current = 1;
+      };
+      if (command.type === "clear") {
+        resetAll();
+        reportSelection();
         redraw();
       }
+      if (command.type === "deselect") {
+        selectedRef.current = [];
+        redraw();
+      }
+      if (command.type === "deleteSelection") {
+        const indices = [...selectedRef.current].sort((a, b) => a - b);
+        const items = indices.filter((index) => drawingsRef.current[index]).map((index) => ({ index, drawing: drawingsRef.current[index] }));
+        if (items.length > 0) {
+          const doomed = new Set(indices);
+          drawingsRef.current = drawingsRef.current.filter((_, index) => !doomed.has(index));
+          selectedRef.current = [];
+          notifyHistory({ kind: "delete", items });
+          reportSelection();
+          redraw();
+        }
+      }
       if (command.type === "undo") {
-        const undone = drawingsRef.current.pop();
-        if (undone) redoRef.current.push(undone);
+        const action = histRef.current.pop();
+        if (action) {
+          if (action.kind === "add") {
+            const drawing = drawingsRef.current.pop();
+            redoActRef.current.push({ kind: "add", drawing });
+          } else if (action.kind === "delete") {
+            action.items.forEach((item) => drawingsRef.current.splice(item.index, 0, item.drawing));
+            redoActRef.current.push(action);
+          } else if (action.kind === "move") {
+            action.indices.forEach((index) => {
+              const drawing = drawingsRef.current[index];
+              if (drawing) forEachPoint(drawing, (point) => { point.x -= action.dx; point.y -= action.dy; });
+            });
+            redoActRef.current.push(action);
+          } else {
+            action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.from; });
+            redoActRef.current.push(action);
+          }
+          selectedRef.current = [];
+          reportSelection();
+        }
         redraw();
       }
       if (command.type === "redo") {
-        const restored = redoRef.current.pop();
-        if (restored) drawingsRef.current.push(restored);
+        const action = redoActRef.current.pop();
+        if (action) {
+          if (action.kind === "add") {
+            if (action.drawing) drawingsRef.current.push(action.drawing);
+            histRef.current.push({ kind: "add" });
+          } else if (action.kind === "delete") {
+            const doomed = new Set(action.items.map((item) => item.index));
+            drawingsRef.current = drawingsRef.current.filter((_, index) => !doomed.has(index));
+            histRef.current.push(action);
+          } else if (action.kind === "move") {
+            action.indices.forEach((index) => {
+              const drawing = drawingsRef.current[index];
+              if (drawing) forEachPoint(drawing, (point) => { point.x += action.dx; point.y += action.dy; });
+            });
+            histRef.current.push(action);
+          } else {
+            action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.to; });
+            histRef.current.push(action);
+          }
+          selectedRef.current = [];
+          reportSelection();
+        }
         redraw();
+      }
+      if (command.type === "zoom") {
+        if (command.enabled) {
+          finishTextEditor(true);
+          void (async () => {
+            try {
+              const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex });
+              const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+              zoomRef.current = { bitmap, level: 2, x: window.innerWidth / 2, y: window.innerHeight / 2 };
+              redraw();
+            } catch (error) {
+              console.error(error);
+              void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
+            }
+          })();
+        } else {
+          zoomRef.current = null;
+          redraw();
+        }
+      }
+      if (command.type === "collect") {
+        void (async () => {
+          let background: string | null = null;
+          const bitmap = backgroundRef.current;
+          if (bitmap) {
+            const scratch = document.createElement("canvas");
+            scratch.width = bitmap.width;
+            scratch.height = bitmap.height;
+            scratch.getContext("2d")?.drawImage(bitmap, 0, 0);
+            background = scratch.toDataURL("image/png").split(",")[1] ?? null;
+          }
+          const drawings = JSON.stringify(drawingsRef.current, (key, value) => (key === "source" ? undefined : value));
+          await invoke("mac_drawing_collect_result", {
+            index: canvasIndex,
+            data: JSON.stringify({ width: window.innerWidth, height: window.innerHeight, background, drawings: JSON.parse(drawings) }),
+          }).catch(console.error);
+        })();
+      }
+      if (command.type === "closeOpened") {
+        resetAll();
+        backgroundRef.current = null;
+        mosaicSourceRef.current = null;
+        reportSelection();
+        redraw();
+      }
+      if (command.type === "loadJson") {
+        void (async () => {
+          resetAll();
+          backgroundRef.current = null;
+          mosaicSourceRef.current = null;
+          if (command.hasImage) {
+            try {
+              const buffer = await invoke<ArrayBuffer>("mac_drawing_loaded_image", { index: canvasIndex });
+              const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+              backgroundRef.current = bitmap;
+              mosaicSourceRef.current = { bitmap, scale: bitmap.width / Math.max(1, window.innerWidth) };
+            } catch (error) {
+              console.error(error);
+            }
+          }
+          const sx = window.innerWidth / Math.max(1, command.width);
+          const sy = window.innerHeight / Math.max(1, command.height);
+          const loaded = command.drawings;
+          loaded.forEach((drawing) => {
+            if (Math.abs(sx - 1) > 0.001 || Math.abs(sy - 1) > 0.001) forEachPoint(drawing, (point) => { point.x *= sx; point.y *= sy; });
+            if (drawing.tool === "mosaic" && mosaicSourceRef.current) drawing.style = { ...drawing.style, source: mosaicSourceRef.current };
+          });
+          drawingsRef.current = loaded;
+          nextNumberRef.current = loaded.reduce((max, drawing) => (drawing.tool === "number" ? Math.max(max, drawing.value) : max), 0) + 1;
+          redraw();
+        })();
       }
     });
     const closeListener = listen("drawing-close-request", () => {
       void invoke("close_screen_drawing");
     });
+    let altPending = false;
+    const onKeyUp = (event: KeyboardEvent) => {
+      if (event.key === "Alt" && altPending) {
+        altPending = false;
+        // Tapping Alt toggles object editing while a drawing tool is active.
+        hoverEditRef.current = !hoverEditRef.current;
+        if (!hoverEditRef.current) { dragRef.current = null; clearSelection(); redraw(); }
+        void emit("drawing-hover-edit-toggled", hoverEditRef.current);
+      }
+    };
+    const onPointerAny = () => { altPending = false; };
     const onKeyDown = (event: KeyboardEvent) => {
+      if (event.key === "Alt") { if (!event.repeat) altPending = true; }
+      else altPending = false;
+      if (event.code === "Escape" && zoomRef.current) {
+        void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
+      }
       if (event.code === "Escape") {
         setRadial((open) => {
           if (open) void invoke("mac_drawing_radial_closed").catch(console.error);
@@ -1158,13 +1456,17 @@ export default function ScreenDrawing() {
       }
     };
     window.addEventListener("keydown", onKeyDown);
+    window.addEventListener("keyup", onKeyUp);
+    window.addEventListener("pointerdown", onPointerAny, true);
     return () => {
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("keydown", onKeyDown);
+      window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("pointerdown", onPointerAny, true);
       void commandListener.then((unlisten) => unlisten());
       void closeListener.then((unlisten) => unlisten());
     };
-  }, [drawingCloseShortcut, drawingUndoShortcut, finishTextEditor, isToolbar, notifyHistory, redraw, resizeCanvas, updateTextEditor]);
+  }, [canvasIndex, cancelArmed, clearSelection, drawingCloseShortcut, drawingUndoShortcut, finishTextEditor, isToolbar, notifyHistory, redraw, reportSelection, resizeCanvas, updateTextEditor]);
 
   const splitPath = (path: string) => {
     const cut = Math.max(path.lastIndexOf("\\"), path.lastIndexOf("/"));
@@ -1303,7 +1605,33 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   }, [isToolbar, tool, toolbarItems]);
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (tool === "pointer" || tool === "select") return;
+    if (tool === "pointer" || zoomRef.current) return;
+    if (tool === "select" || (hoverEditRef.current && !armedRef.current)) {
+      // Object editing: click an object to select / move it, drag on empty space for a box selection.
+      const here = { x: event.clientX, y: event.clientY };
+      let hit = -1;
+      for (let i = drawingsRef.current.length - 1; i >= 0; i -= 1) {
+        if (hitDrawing(drawingsRef.current[i], here)) { hit = i; break; }
+      }
+      if (hit >= 0) {
+        if (!selectedRef.current.includes(hit)) {
+          selectedRef.current = event.shiftKey ? [...selectedRef.current, hit] : [hit];
+        }
+        reportSelection();
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragRef.current = { kind: "move", last: here, dx: 0, dy: 0 };
+        redraw();
+        return;
+      }
+      clearSelection();
+      if (tool === "select") {
+        event.currentTarget.setPointerCapture(event.pointerId);
+        dragRef.current = { kind: "box", start: here, end: here };
+        redraw();
+        return;
+      }
+      redraw();
+    }
     // Only these tools exist on the web canvas (macOS); the rest are Windows-only for now.
     if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark", "ruler", "protractor", "mosaic"].includes(tool)) return;
     const extra = extraStylesRef.current;
@@ -1422,6 +1750,11 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
 
   /** Mouse wheel on the canvas changes the line width (like the Windows overlay). */
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    if (zoomRef.current) {
+      zoomRef.current.level = Math.min(10, Math.max(1.25, zoomRef.current.level + (event.deltaY < 0 ? 0.25 : -0.25)));
+      redraw();
+      return;
+    }
     if (tool === "pointer" || tool === "select") return;
     const next = Math.min(maxWidth, Math.max(minWidth, width + (event.deltaY < 0 ? 1 : -1)));
     if (next === width) return;
@@ -1430,8 +1763,32 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (!activeRef.current) return;
     const point = { x: event.clientX, y: event.clientY };
+    if (zoomRef.current) {
+      zoomRef.current.x = point.x;
+      zoomRef.current.y = point.y;
+      redraw();
+      return;
+    }
+    const drag = dragRef.current;
+    if (drag) {
+      if (drag.kind === "move") {
+        const dx = point.x - drag.last.x;
+        const dy = point.y - drag.last.y;
+        selectedRef.current.forEach((index) => {
+          const drawing = drawingsRef.current[index];
+          if (drawing) forEachPoint(drawing, (p) => { p.x += dx; p.y += dy; });
+        });
+        drag.last = point;
+        drag.dx += dx;
+        drag.dy += dy;
+      } else {
+        drag.end = point;
+      }
+      redraw();
+      return;
+    }
+    if (!activeRef.current) return;
     if (armedRef.current === "poly" && activeRef.current.tool === "poly") {
       activeRef.current.points[activeRef.current.points.length - 1] = point;
       redraw();
@@ -1448,6 +1805,30 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const finishDrawing = (event: PointerEvent<HTMLCanvasElement>) => {
+    const drag = dragRef.current;
+    if (drag) {
+      if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
+      dragRef.current = null;
+      if (drag.kind === "move") {
+        if (drag.dx !== 0 || drag.dy !== 0) notifyHistory({ kind: "move", indices: [...selectedRef.current], dx: drag.dx, dy: drag.dy });
+      } else {
+        const x1 = Math.min(drag.start.x, drag.end.x);
+        const x2 = Math.max(drag.start.x, drag.end.x);
+        const y1 = Math.min(drag.start.y, drag.end.y);
+        const y2 = Math.max(drag.start.y, drag.end.y);
+        const picked: number[] = [];
+        drawingsRef.current.forEach((drawing, index) => {
+          if (drawing.tool === "eraser") return;
+          const b = drawingBounds(drawing);
+          if (b.x1 < x2 && b.x2 > x1 && b.y1 < y2 && b.y2 > y1) picked.push(index);
+        });
+        selectedRef.current = picked;
+        reportSelection();
+      }
+      redraw();
+      void invoke("activate_drawing_toolbar");
+      return;
+    }
     if (!activeRef.current || armedRef.current) return;
     if (event.currentTarget.hasPointerCapture(event.pointerId)) {
       event.currentTarget.releasePointerCapture(event.pointerId);

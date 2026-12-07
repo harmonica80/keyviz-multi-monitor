@@ -6640,7 +6640,9 @@ mod platform_stub {
             if let Some(app) = &self.app { crate::app::mac_drawing::redo(app); }
         }
         pub fn recover(&self) {}
-        pub fn set_zoom(&self, _enable: Option<bool>, _close_on_exit: bool) {}
+        pub fn set_zoom(&self, enable: Option<bool>, _close_on_exit: bool) {
+            if let Some(app) = &self.app { crate::app::mac_drawing::set_zoom(app, enable); }
+        }
         pub fn export_monitor_count(&self) -> Result<usize, String> { Ok(1) }
         pub fn snip_capture(&self) -> Result<(i32, i32, u32, u32), String> { Err("Screenshots are available on Windows only".into()) }
         pub fn export_screen(&self, kind: &str, dir: Option<String>, all_drawn: bool) -> Result<crate::app::export_io::ExportResult, String> {
@@ -6657,8 +6659,7 @@ mod platform_stub {
         }
         pub fn toggle_group(&self) {}
         pub fn delete_selection_or_clear(&self) {
-            // No object selection on the web canvas yet: Delete clears everything.
-            self.clear();
+            if let Some(app) = &self.app { crate::app::mac_drawing::delete_selection_or_clear(app); }
         }
         pub fn set_click_through(&self, enabled: bool) {
             if let Some(app) = &self.app { crate::app::mac_drawing::set_click_through(app, enabled); }
@@ -6704,7 +6705,7 @@ mod platform_stub {
     }
 
     pub fn zoom_active() -> bool {
-        false
+        crate::app::mac_drawing::zoom_active()
     }
 
     pub fn set_zoom_edge_pan(_edge: bool) {}

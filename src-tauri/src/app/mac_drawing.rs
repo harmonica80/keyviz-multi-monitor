@@ -31,6 +31,13 @@ struct State {
     forced_passthrough: bool,
     undo: Vec<usize>,
     redo: Vec<usize>,
+    /// Canvas holding the selected objects, and how many there are.
+    selected: (usize, usize),
+    /// An opened JSON file: its canvas and path (saving overwrites it and closes it).
+    opened: Option<(usize, String)>,
+    loaded_image: Option<Vec<u8>>,
+    /// Canvas that shows the screen magnifier.
+    zoom: Option<usize>,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -53,7 +60,13 @@ static STATE: Mutex<State> = Mutex::new(State {
     forced_passthrough: false,
     undo: Vec::new(),
     redo: Vec::new(),
+    selected: (0, 0),
+    opened: None,
+    loaded_image: None,
+    zoom: None,
 });
+
+static COLLECTED: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
 
 fn state() -> MutexGuard<'static, State> {
     STATE.lock().unwrap_or_else(|poisoned| poisoned.into_inner())
@@ -64,7 +77,10 @@ fn label(index: usize) -> String {
 }
 
 fn passes_clicks(state: &State) -> bool {
-    state.forced_passthrough || matches!(state.tool.as_str(), "pointer" | "select" | "")
+    if state.zoom.is_some() {
+        return false;
+    }
+    state.forced_passthrough || matches!(state.tool.as_str(), "pointer" | "")
 }
 
 fn emit_command(app: &AppHandle, count: usize, payload: Value) {
@@ -187,6 +203,9 @@ pub fn resize(app: &AppHandle, monitors: Vec<(i32, i32, i32, i32)>) {
 pub fn hide(app: &AppHandle) {
     let count = {
         let mut state = state();
+        state.zoom = None;
+        state.opened = None;
+        state.selected = (0, 0);
         state.session = state.session.wrapping_add(1);
         let count = state.count;
         state.count = 0;
@@ -276,10 +295,134 @@ pub fn clear(app: &AppHandle) {
         let mut state = state();
         state.undo.clear();
         state.redo.clear();
+        state.selected = (0, 0);
         state.count
     };
     emit_command(app, count, json!({ "type": "clear" }));
+    let _ = app.emit_to("drawing-toolbar", "drawing-selection-changed", json!({ "count": 0, "grouped": false }));
     emit_history(app);
+}
+
+/// Delete key: removes the selected objects, or clears the screen when nothing is selected.
+pub fn delete_selection_or_clear(app: &AppHandle) {
+    let (index, count) = state().selected;
+    if count > 0 {
+        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "deleteSelection" }));
+    } else {
+        clear(app);
+    }
+}
+
+/// A canvas reports its selection (count and the color they share).
+#[tauri::command]
+pub fn mac_drawing_selection(app: AppHandle, index: usize, count: usize, color: Option<String>) {
+    let previous = {
+        let mut state = state();
+        let previous = state.selected;
+        if count > 0 {
+            state.selected = (index, count);
+        } else if previous.0 == index {
+            state.selected = (0, 0);
+        }
+        previous
+    };
+    // Only one screen holds a selection at a time.
+    if count > 0 && previous.1 > 0 && previous.0 != index {
+        let _ = app.emit_to(label(previous.0), "drawing-command", json!({ "type": "deselect" }));
+    }
+    let _ = app.emit_to("drawing-toolbar", "drawing-selection-changed", json!({ "count": count, "grouped": false, "color": color }));
+}
+
+/// A canvas answers a `collect` request with its drawings (and frozen picture, when it has one).
+#[tauri::command]
+pub fn mac_drawing_collect_result(index: usize, data: String) {
+    let mut collected = COLLECTED.lock().unwrap_or_else(|p| p.into_inner());
+    if collected.len() <= index {
+        collected.resize(index + 1, None);
+    }
+    collected[index] = Some(data);
+}
+
+/// The picture of an opened JSON file, as PNG bytes.
+#[tauri::command]
+pub fn mac_drawing_loaded_image() -> Result<tauri::ipc::Response, String> {
+    state().loaded_image.clone().map(tauri::ipc::Response::new).ok_or_else(|| "No picture is loaded".to_string())
+}
+
+fn collect_canvas(app: &AppHandle, index: usize) -> Result<Value, String> {
+    {
+        let mut collected = COLLECTED.lock().unwrap_or_else(|p| p.into_inner());
+        if collected.len() <= index {
+            collected.resize(index + 1, None);
+        }
+        collected[index] = None;
+    }
+    app.emit_to(label(index), "drawing-command", json!({ "type": "collect" })).map_err(|e| e.to_string())?;
+    for _ in 0..250 {
+        std::thread::sleep(std::time::Duration::from_millis(20));
+        let taken = COLLECTED.lock().unwrap_or_else(|p| p.into_inner()).get_mut(index).and_then(Option::take);
+        if let Some(text) = taken {
+            return serde_json::from_str(&text).map_err(|e| e.to_string());
+        }
+    }
+    Err("The drawing screen did not respond".into())
+}
+
+/// The canvas on the toolbar's screen (or the first one).
+fn toolbar_canvas(app: &AppHandle) -> usize {
+    let rects = state().rects.clone();
+    app.get_webview_window("drawing-toolbar")
+        .and_then(|window| window.outer_position().ok())
+        .and_then(|p| rects.iter().position(|r| p.x >= r.0 && p.x < r.0 + r.2 && p.y >= r.1 && p.y < r.1 + r.3))
+        .unwrap_or(0)
+}
+
+/// Opens a JSON saved from the drawing screen: its picture and drawings come back on one canvas.
+pub fn open_json(app: &AppHandle, path: &str) -> Result<String, String> {
+    use crate::app::export_io;
+    let text = std::fs::read_to_string(path).map_err(|e| format!("Cannot read file: {e}"))?;
+    let document: Value = serde_json::from_str(&text).map_err(|e| format!("Invalid JSON: {e}"))?;
+    if document["format"].as_str() != Some(export_io::JSON_FORMAT) {
+        return Err("This is not a Keyviz drawing file".into());
+    }
+    // A pinned snip (a picture of a region) opens as a pinned note.
+    if document["canvasDrawings"].is_null() && document["image"]["region"].is_object() {
+        #[cfg(target_os = "macos")]
+        return crate::app::snip::open_json_as_note(app, path);
+        #[cfg(not(target_os = "macos"))]
+        return Err("Opening is available on macOS and Windows only".into());
+    }
+    let image = match document["image"]["data"].as_str() {
+        Some(data) => Some(export_io::base64_to_bytes(data)?),
+        None => None,
+    };
+    let drawings = document["canvasDrawings"].as_array().cloned().unwrap_or_default();
+    if image.is_none() && drawings.is_empty() {
+        return Err("The file contains no drawings or image".into());
+    }
+    let count = state().count;
+    if count == 0 {
+        return Err("Open the drawing mode before opening a file".into());
+    }
+    let index = toolbar_canvas(app).min(count - 1);
+    {
+        let mut state = state();
+        state.undo.clear();
+        state.redo.clear();
+        state.selected = (0, 0);
+        state.loaded_image = image.clone();
+        state.opened = Some((index, path.to_string()));
+    }
+    emit_command(app, count, json!({ "type": "clear" }));
+    let (width, height) = (
+        document["monitor"]["width"].as_f64().unwrap_or(0.0),
+        document["monitor"]["height"].as_f64().unwrap_or(0.0),
+    );
+    let _ = app.emit_to(label(index), "drawing-command", json!({
+        "type": "loadJson", "hasImage": image.is_some(), "width": width, "height": height, "drawings": drawings,
+    }));
+    emit_history(app);
+    Ok(std::path::Path::new(path).file_name().map(|n| n.to_string_lossy().into_owned()).unwrap_or_default())
 }
 
 pub fn undo(app: &AppHandle) {
@@ -419,10 +562,10 @@ pub fn mac_drawing_radial_pending(index: usize) -> Option<(f64, f64)> {
 }
 
 /// Saves the screen (drawings included, toolbar hidden for the moment) as `YYYYMMDD-NN.png`.
-/// `kind` "json" is not supported on macOS yet.
+/// `kind` "json" writes the clean screen picture plus the drawings (restorable with Open).
 pub fn export_screen(app: &AppHandle, kind: &str, dir: Option<String>, all: bool) -> Result<crate::app::export_io::ExportResult, String> {
-    if kind != "png" {
-        return Err("Saving as JSON is not available on macOS yet".into());
+    if kind == "json" {
+        return export_json(app, dir, all);
     }
     #[cfg(target_os = "macos")]
     {
@@ -501,4 +644,134 @@ pub fn mac_drawing_capture_screen(app: AppHandle, index: usize) -> Result<tauri:
         let _ = (app, index);
         Err("Screen capture is available on macOS only".into())
     }
+}
+
+#[cfg(target_os = "macos")]
+fn export_json(app: &AppHandle, dir: Option<String>, all: bool) -> Result<crate::app::export_io::ExportResult, String> {
+    use crate::app::export_io;
+    let (rects, opened, count) = {
+        let state = state();
+        (state.rects.clone(), state.opened.clone(), state.count)
+    };
+    if count == 0 {
+        return Err("Open the drawing mode before saving".into());
+    }
+    let targets: Vec<usize> = match &opened {
+        Some((index, _)) => vec![*index],
+        None if all => (0..count).collect(),
+        None => vec![toolbar_canvas(app).min(count - 1)],
+    };
+    // Ask every canvas for its drawings first; those without a frozen picture need a clean screenshot.
+    let mut collected = Vec::new();
+    for index in &targets {
+        collected.push(collect_canvas(app, *index)?);
+    }
+    let needs_capture = collected.iter().any(|c| c["background"].as_str().is_none());
+    let mut shots: Vec<Option<Vec<u8>>> = vec![None; targets.len()];
+    if needs_capture {
+        // Hide the toolbar and canvases for a moment so the picture shows the desktop only.
+        let hidden: Vec<tauri::WebviewWindow> = std::iter::once("drawing-toolbar".to_string())
+            .chain((0..count).map(label))
+            .filter_map(|name| app.get_webview_window(&name))
+            .collect();
+        for window in &hidden {
+            let _ = window.hide();
+        }
+        std::thread::sleep(std::time::Duration::from_millis(220));
+        for (slot, index) in targets.iter().enumerate() {
+            if collected[slot]["background"].as_str().is_some() {
+                continue;
+            }
+            let rect = rects.get(*index).copied().ok_or("This screen is not available")?;
+            let scale = app
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .find(|m| m.position().x == rect.0 && m.position().y == rect.1)
+                .map_or(1.0, |m| m.scale_factor().max(1.0));
+            shots[slot] = Some(crate::app::snip::capture_png_mac(rect.0, rect.1, rect.2.max(1) as u32, rect.3.max(1) as u32, scale, 3000 + index)?);
+        }
+        for window in &hidden {
+            let _ = window.show();
+        }
+        raise(app);
+    }
+    let directory = export_io::export_directory(app, dir.as_deref());
+    let mut paths = Vec::new();
+    let mut closed = false;
+    for (slot, index) in targets.iter().enumerate() {
+        let picture = match collected[slot]["background"].as_str() {
+            Some(data) => data.to_string(),
+            None => export_io::png_to_base64(shots[slot].as_deref().ok_or("No screen picture")?),
+        };
+        let document = json!({
+            "format": export_io::JSON_FORMAT,
+            "version": export_io::JSON_VERSION,
+            "monitor": { "width": collected[slot]["width"], "height": collected[slot]["height"] },
+            "image": { "format": "png", "data": picture },
+            // The Windows version keeps its own object list here; Mac drawings live in `canvasDrawings`.
+            "drawings": [],
+            "canvasDrawings": collected[slot]["drawings"],
+        });
+        let bytes = serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?;
+        let written = match &opened {
+            Some((_, original)) => {
+                std::fs::write(original, &bytes).map_err(|e| format!("Cannot write {original}: {e}"))?;
+                closed = true;
+                std::path::PathBuf::from(original)
+            }
+            None => export_io::write_numbered(&directory, &crate::app::native_drawing::snip_date(), "json", &bytes)?,
+        };
+        paths.push(written.to_string_lossy().into_owned());
+        let _ = index;
+    }
+    if closed {
+        {
+            let mut state = state();
+            state.opened = None;
+            state.loaded_image = None;
+            state.undo.clear();
+            state.redo.clear();
+            state.selected = (0, 0);
+        }
+        emit_command(app, count, json!({ "type": "closeOpened" }));
+        let _ = app.emit_to("drawing-toolbar", "drawing-selection-changed", json!({ "count": 0, "grouped": false }));
+        emit_history(app);
+    }
+    let first = paths.first().cloned().ok_or("Nothing was saved")?;
+    Ok(export_io::ExportResult { path: first, paths, closed })
+}
+
+#[cfg(not(target_os = "macos"))]
+fn export_json(_app: &AppHandle, _dir: Option<String>, _all: bool) -> Result<crate::app::export_io::ExportResult, String> {
+    Err("Saving is available on macOS and Windows only".into())
+}
+
+pub fn zoom_active() -> bool {
+    state().zoom.is_some()
+}
+
+/// Screen magnifier on the toolbar's screen: `None` toggles.
+pub fn set_zoom(app: &AppHandle, enable: Option<bool>) {
+    let current = state().zoom;
+    let want = enable.unwrap_or(current.is_none());
+    if want == current.is_some() {
+        return;
+    }
+    if want {
+        let count = state().count;
+        if count == 0 {
+            return;
+        }
+        let index = toolbar_canvas(app).min(count - 1);
+        state().zoom = Some(index);
+        apply_passthrough(app);
+        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": true }));
+    } else {
+        let index = current.unwrap_or(0);
+        state().zoom = None;
+        apply_passthrough(app);
+        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": false }));
+    }
+    let _ = app.emit_to("drawing-toolbar", "drawing-zoom-changed", want);
 }

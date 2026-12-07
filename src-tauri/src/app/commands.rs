@@ -417,10 +417,10 @@ pub async fn drawing_export_monitor_count(app: tauri::AppHandle) -> Result<usize
 #[tauri::command]
 pub async fn drawing_import(app: tauri::AppHandle, path: String) -> Result<String, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        // macOS has no drawing canvas yet: a saved screenshot JSON opens as a pinned note.
+        // macOS: the drawings come back on the web canvas (a pinned snip opens as a note).
         #[cfg(target_os = "macos")]
         {
-            return crate::app::snip::open_json_as_note(&app, &path);
+            return crate::app::mac_drawing::open_json(&app, &path);
         }
         #[cfg(not(target_os = "macos"))]
         {
