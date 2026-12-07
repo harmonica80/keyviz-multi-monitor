@@ -94,7 +94,7 @@ fn emit_history(app: &AppHandle) {
         let state = state();
         (!state.undo.is_empty(), !state.redo.is_empty())
     };
-    let _ = app.emit_to("drawing-toolbar", "drawing-history", json!({ "canUndo": can_undo, "canRedo": can_redo }));
+    let _ = app.emit("drawing-history", json!({ "canUndo": can_undo, "canRedo": can_redo }));
 }
 
 fn apply_passthrough(app: &AppHandle) {

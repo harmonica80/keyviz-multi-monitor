@@ -751,7 +751,11 @@ export default function ScreenDrawing() {
   const numberUiKey = useRef("");
   const wheelRef = useRef<{ indices: number[]; before: Snapshot[]; timer: number } | null>(null);
   /** Screen magnifier: a snapshot of this screen shown enlarged around the cursor. */
-  const zoomRef = useRef<{ bitmap: ImageBitmap; level: number; x: number; y: number } | null>(null);
+  const zoomRef = useRef<{ bitmap: ImageBitmap; level: number; ox: number; oy: number; px: number; py: number; base: number } | null>(null);
+  const zoomLayerRef = useRef<HTMLCanvasElement | null>(null);
+  const zoomTimerRef = useRef(0);
+  const toolRef = useRef<Tool>("pen");
+  const applyMoveRef = useRef<(point: Point) => void>(() => undefined);
   const backgroundRef = useRef<ImageBitmap | null>(null);
   const numberLookRef = useRef({ rounded: false, label: 0 });
   // arrow kind, arrow dashed, line bits (1 measure, 2 dashed), shape dashed
@@ -839,15 +843,31 @@ export default function ScreenDrawing() {
     context.clearRect(0, 0, canvas.width, canvas.height);
     const zoom = zoomRef.current;
     if (zoom) {
-      // The point under the cursor stays under the cursor; the screen edges stay reachable.
+      // View = the screen snapshot magnified by `level`, its top-left at world (ox, oy). New drawings
+      // made while magnified are drawn on a layer in world space and shown on top.
       const w = window.innerWidth;
       const h = window.innerHeight;
-      const sw = w / zoom.level;
-      const sh = h / zoom.level;
-      const sx = zoom.x - zoom.x / zoom.level;
-      const sy = zoom.y - zoom.y / zoom.level;
-      const k = zoom.bitmap.width / Math.max(1, w);
-      context.drawImage(zoom.bitmap, sx * k, sy * k, sw * k, sh * k, 0, 0, w, h);
+      const dpr = canvas.width / Math.max(1, w);
+      const L = zoom.level;
+      context.save();
+      context.setTransform(dpr * L, 0, 0, dpr * L, -zoom.ox * L * dpr, -zoom.oy * L * dpr);
+      context.drawImage(zoom.bitmap, 0, 0, w, h);
+      context.restore();
+      let layer = zoomLayerRef.current;
+      if (!layer) { layer = document.createElement("canvas"); zoomLayerRef.current = layer; }
+      if (layer.width !== canvas.width || layer.height !== canvas.height) { layer.width = canvas.width; layer.height = canvas.height; }
+      const layerContext = layer.getContext("2d");
+      if (layerContext) {
+        layerContext.setTransform(1, 0, 0, 1, 0, 0);
+        layerContext.clearRect(0, 0, layer.width, layer.height);
+        layerContext.setTransform(dpr * L, 0, 0, dpr * L, -zoom.ox * L * dpr, -zoom.oy * L * dpr);
+        drawingsRef.current.slice(zoom.base).forEach((drawing) => renderDrawing(layerContext, drawing));
+        if (activeRef.current) renderDrawing(layerContext, activeRef.current);
+        context.save();
+        context.setTransform(1, 0, 0, 1, 0, 0);
+        context.drawImage(layer, 0, 0);
+        context.restore();
+      }
       return;
     }
     if (backgroundRef.current) context.drawImage(backgroundRef.current, 0, 0, window.innerWidth, window.innerHeight);
@@ -1321,6 +1341,10 @@ export default function ScreenDrawing() {
         if (initial.width > 0) setWidth(initial.width);
       })
       .catch(console.error);
+    const historyListener = listen<{ canUndo: boolean; canRedo: boolean }>("drawing-history", (event) => {
+      setCanUndo(event.payload.canUndo);
+      setCanRedo(event.payload.canRedo);
+    });
     const commandListener = listen<DrawingCommand>("drawing-command", (event) => {
       const command = event.payload;
       if (command.type === "tool") {
@@ -1457,7 +1481,28 @@ export default function ScreenDrawing() {
             try {
               const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex });
               const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
-              zoomRef.current = { bitmap, level: 2, x: window.innerWidth / 2, y: window.innerHeight / 2 };
+              const mx = window.innerWidth / 2;
+              const my = window.innerHeight / 2;
+              zoomRef.current = { bitmap, level: 2, ox: mx - mx / 2, oy: my - my / 2, px: mx, py: my, base: drawingsRef.current.length };
+              // With a drawing tool the view stays put and pans when the cursor nears a screen edge.
+              window.clearInterval(zoomTimerRef.current);
+              zoomTimerRef.current = window.setInterval(() => {
+                const zoom = zoomRef.current;
+                if (!zoom || toolRef.current === "pointer") return;
+                const w = window.innerWidth;
+                const h = window.innerHeight;
+                const edge = 40;
+                const fx = zoom.px < edge ? -(edge - zoom.px) / edge : zoom.px > w - edge ? (zoom.px - (w - edge)) / edge : 0;
+                const fy = zoom.py < edge ? -(edge - zoom.py) / edge : zoom.py > h - edge ? (zoom.py - (h - edge)) / edge : 0;
+                if (fx === 0 && fy === 0) return;
+                const nx = Math.min(Math.max(0, zoom.ox + (fx * 14) / zoom.level), w - w / zoom.level);
+                const ny = Math.min(Math.max(0, zoom.oy + (fy * 14) / zoom.level), h - h / zoom.level);
+                if (nx === zoom.ox && ny === zoom.oy) return;
+                zoom.ox = nx;
+                zoom.oy = ny;
+                if (activeRef.current || dragRef.current) applyMoveRef.current({ x: zoom.ox + zoom.px / zoom.level, y: zoom.oy + zoom.py / zoom.level });
+                else redraw();
+              }, 16);
               redraw();
             } catch (error) {
               console.error(error);
@@ -1465,6 +1510,7 @@ export default function ScreenDrawing() {
             }
           })();
         } else {
+          window.clearInterval(zoomTimerRef.current);
           zoomRef.current = null;
           redraw();
         }
@@ -1570,6 +1616,7 @@ export default function ScreenDrawing() {
       window.removeEventListener("keyup", onKeyUp);
       window.removeEventListener("pointerdown", onPointerAny, true);
       void commandListener.then((unlisten) => unlisten());
+      void historyListener.then((unlisten) => unlisten());
       void closeListener.then((unlisten) => unlisten());
     };
   }, [canvasIndex, cancelArmed, clearSelection, drawingCloseShortcut, drawingUndoShortcut, finishTextEditor, isToolbar, notifyHistory, redraw, reportSelection, resizeCanvas, updateTextEditor]);
@@ -1746,7 +1793,10 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
-    if (tool === "pointer" || zoomRef.current) return;
+    if (tool === "pointer") return;
+    if (zoomRef.current && (tool === "select" || tool === "text" || hoverEditRef.current)) return;
+    const zoomNow = zoomRef.current;
+    const worldPoint = (): Point => (zoomNow ? { x: zoomNow.ox + event.clientX / zoomNow.level, y: zoomNow.oy + event.clientY / zoomNow.level } : { x: event.clientX, y: event.clientY });
     if (tool === "select" || (hoverEditRef.current && !armedRef.current)) {
       // Object editing: click an object to select / move it, drag on empty space for a box selection.
       const here = { x: event.clientX, y: event.clientY };
@@ -1787,7 +1837,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     // Only these tools exist on the web canvas (macOS); the rest are Windows-only for now.
     if (!["pen", "eraser", "line", "arrow", "rectangle", "ellipse", "text", "number", "check-mark", "cross-mark", "ruler", "protractor", "mosaic"].includes(tool)) return;
     const extra = extraStylesRef.current;
-    const point = { x: event.clientX, y: event.clientY };
+    const point = worldPoint();
     if (tool === "mosaic" && !mosaicSourceRef.current) {
       void loadMosaicSource();
       return;
@@ -1843,7 +1893,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       activeRef.current = { tool: "poly", points: [point, point], color, width, dash };
       return;
     }
-    const start = { x: event.clientX, y: event.clientY };
+    const start = worldPoint();
     if (tool === "text") {
       finishTextEditor(true);
       updateTextEditor({ start, value: "", color, width });
@@ -1902,8 +1952,16 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
 
   /** Mouse wheel on the canvas changes the line width (like the Windows overlay). */
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
-    if (zoomRef.current) {
-      zoomRef.current.level = Math.min(10, Math.max(1.25, zoomRef.current.level + (event.deltaY < 0 ? 0.25 : -0.25)));
+    const zoom = zoomRef.current;
+    if (zoom) {
+      // 1x is the screen as it is; the point under the cursor stays under the cursor.
+      const w = window.innerWidth;
+      const h = window.innerHeight;
+      const worldX = zoom.ox + event.clientX / zoom.level;
+      const worldY = zoom.oy + event.clientY / zoom.level;
+      zoom.level = Math.min(10, Math.max(1, zoom.level + (event.deltaY < 0 ? 0.25 : -0.25)));
+      zoom.ox = Math.min(Math.max(0, worldX - event.clientX / zoom.level), w - w / zoom.level);
+      zoom.oy = Math.min(Math.max(0, worldY - event.clientY / zoom.level), h - h / zoom.level);
       redraw();
       return;
     }
@@ -1919,13 +1977,24 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
-    const point = { x: event.clientX, y: event.clientY };
-    if (zoomRef.current) {
-      zoomRef.current.x = point.x;
-      zoomRef.current.y = point.y;
-      redraw();
-      return;
+    let point = { x: event.clientX, y: event.clientY };
+    const zoom = zoomRef.current;
+    if (zoom) {
+      zoom.px = point.x;
+      zoom.py = point.y;
+      if (tool === "pointer") {
+        // Following the mouse: the point under the cursor stays under the cursor.
+        zoom.ox = zoom.px - zoom.px / zoom.level;
+        zoom.oy = zoom.py - zoom.py / zoom.level;
+        redraw();
+        return;
+      }
+      point = { x: zoom.ox + zoom.px / zoom.level, y: zoom.oy + zoom.py / zoom.level };
     }
+    applyMove(point);
+  };
+
+  const applyMove = (point: Point) => {
     const drag = dragRef.current;
     if (drag) {
       if (drag.kind === "resize") {
@@ -1976,6 +2045,9 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     else if ("end" in activeRef.current) activeRef.current.end = point;
     redraw();
   };
+
+  applyMoveRef.current = applyMove;
+  toolRef.current = tool;
 
   const finishDrawing = (event: PointerEvent<HTMLCanvasElement>) => {
     const drag = dragRef.current;
@@ -2055,13 +2127,27 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
             colors={[radialConfig.colors[0] ?? DEFAULT_RADIAL_COLORS[0], radialConfig.colors[1] ?? DEFAULT_RADIAL_COLORS[1]]}
             style={radialConfig.style}
             activeTool={tool}
+            canUndo={canUndo}
+            canRedo={canRedo}
             onTool={(next) => {
               void invoke("drawing_set_tool", { tool: next }).finally(closeRadial);
             }}
             onColor={(next) => {
               setColor(next);
-              void invoke("drawing_set_color", { color: next }).finally(closeRadial);
+              void invoke("drawing_set_color", { color: next }).catch(console.error);
             }}
+            onClear={() => {
+              void invoke("drawing_clear").finally(closeRadial);
+            }}
+            onSnip={() => {
+              closeRadial();
+              void emit("drawing-radial-snip");
+            }}
+            onUndo={() => void invoke("drawing_undo").catch(console.error)}
+            onRedo={() => void invoke("drawing_redo").catch(console.error)}
+            onToggleToolbar={() => void invoke("toggle_drawing_toolbar_cmd").catch(console.error)}
+            onToggleKeys={() => void invoke("toggle_key_display").catch(console.error)}
+            onSettings={() => void invoke("open_settings_window").catch(console.error)}
             onClose={closeRadial}
           />
         )}

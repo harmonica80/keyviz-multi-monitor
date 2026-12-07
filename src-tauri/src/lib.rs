@@ -451,6 +451,11 @@ pub(crate) fn show_drawing_toolbar(app: &AppHandle) -> Result<(), String> {
         .map_err(|error| error.to_string())
 }
 
+#[tauri::command]
+fn toggle_drawing_toolbar_cmd(app: AppHandle) -> Result<(), String> {
+    toggle_drawing_toolbar(&app)
+}
+
 pub(crate) fn toggle_drawing_toolbar(app: &AppHandle) -> Result<(), String> {
     if drawing_toolbar_visible(app)? {
         hide_drawing_toolbar(app.clone())
@@ -1442,6 +1447,7 @@ pub fn run() {
             set_drawing_hover_edit,
             close_screen_drawing,
             hide_drawing_toolbar,
+            toggle_drawing_toolbar_cmd,
             set_drawing_click_through,
             activate_drawing_toolbar,
             activate_drawing_canvas,
