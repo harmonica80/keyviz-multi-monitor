@@ -491,7 +491,10 @@ type Action =
   | { kind: "add"; drawing?: Drawing }
   | { kind: "delete"; items: { index: number; drawing: Drawing }[] }
   | { kind: "move"; indices: number[]; dx: number; dy: number }
-  | { kind: "recolor"; items: { index: number; from: string; to: string }[] };
+  | { kind: "recolor"; items: { index: number; from: string; to: string }[] }
+  | { kind: "resize"; indices: number[]; before: Snapshot[]; after: Snapshot[] };
+type Snapshot = { points: Point[]; width: number };
+type Handle = { id: string; x: number; y: number; ax: number; ay: number; sx: boolean; sy: boolean };
 
 const measureContext = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
 
@@ -501,6 +504,17 @@ const forEachPoint = (drawing: Drawing, visit: (point: Point) => void) => {
   else if ("center" in drawing) visit(drawing.center);
   else if ("end" in drawing) { visit(drawing.start); visit(drawing.end); }
   else visit(drawing.start);
+};
+
+const takeSnapshot = (drawing: Drawing): Snapshot => {
+  const points: Point[] = [];
+  forEachPoint(drawing, (point) => points.push({ x: point.x, y: point.y }));
+  return { points, width: drawing.width };
+};
+const applySnapshot = (drawing: Drawing, snapshot: Snapshot) => {
+  let i = 0;
+  forEachPoint(drawing, (point) => { const saved = snapshot.points[i++]; if (saved) { point.x = saved.x; point.y = saved.y; } });
+  drawing.width = snapshot.width;
 };
 
 const drawingBounds = (drawing: Drawing): Bounds => {
@@ -545,6 +559,22 @@ const hitDrawing = (drawing: Drawing, point: Point) => {
   if (drawing.tool === "line" || drawing.tool === "arrow") return distanceToSegment(point, drawing.start, drawing.end) <= reach;
   const b = drawingBounds(drawing);
   return point.x >= b.x1 && point.x <= b.x2 && point.y >= b.y1 && point.y <= b.y2;
+};
+
+/** The eight resize handles around a selection; (ax, ay) is the fixed opposite point. */
+const selectionHandles = (b: Bounds): Handle[] => {
+  const mx = (b.x1 + b.x2) / 2;
+  const my = (b.y1 + b.y2) / 2;
+  return [
+    { id: "nw", x: b.x1, y: b.y1, ax: b.x2, ay: b.y2, sx: true, sy: true },
+    { id: "n", x: mx, y: b.y1, ax: mx, ay: b.y2, sx: false, sy: true },
+    { id: "ne", x: b.x2, y: b.y1, ax: b.x1, ay: b.y2, sx: true, sy: true },
+    { id: "e", x: b.x2, y: my, ax: b.x1, ay: my, sx: true, sy: false },
+    { id: "se", x: b.x2, y: b.y2, ax: b.x1, ay: b.y1, sx: true, sy: true },
+    { id: "s", x: mx, y: b.y2, ax: mx, ay: b.y1, sx: false, sy: true },
+    { id: "sw", x: b.x1, y: b.y2, ax: b.x2, ay: b.y1, sx: true, sy: true },
+    { id: "w", x: b.x1, y: my, ax: b.x2, ay: my, sx: true, sy: false },
+  ];
 };
 
 export default function ScreenDrawing() {
@@ -682,6 +712,7 @@ export default function ScreenDrawing() {
   const dragRef = useRef<
     | { kind: "move"; last: Point; dx: number; dy: number }
     | { kind: "box"; start: Point; end: Point }
+    | { kind: "resize"; handle: Handle; before: Snapshot[]; scaleX: number; scaleY: number }
     | null
   >(null);
   const hoverEditRef = useRef(false);
@@ -799,6 +830,17 @@ export default function ScreenDrawing() {
       const b = drawingBounds(drawing);
       context.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
     });
+    const chosen = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
+    if (chosen.length > 0) {
+      const boxes = chosen.map(drawingBounds);
+      const u = { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
+      context.setLineDash([]);
+      context.fillStyle = "#ffffff";
+      selectionHandles(u).forEach((h) => {
+        context.fillRect(h.x - 4, h.y - 4, 8, 8);
+        context.strokeRect(h.x - 4, h.y - 4, 8, 8);
+      });
+    }
     const drag = dragRef.current;
     if (drag && drag.kind === "box") {
       context.fillStyle = "rgba(59,130,246,0.12)";
@@ -1314,6 +1356,9 @@ export default function ScreenDrawing() {
               if (drawing) forEachPoint(drawing, (point) => { point.x -= action.dx; point.y -= action.dy; });
             });
             redoActRef.current.push(action);
+          } else if (action.kind === "resize") {
+            action.indices.forEach((index, order) => { const drawing = drawingsRef.current[index]; if (drawing) applySnapshot(drawing, action.before[order]); });
+            redoActRef.current.push(action);
           } else {
             action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.from; });
             redoActRef.current.push(action);
@@ -1338,6 +1383,9 @@ export default function ScreenDrawing() {
               const drawing = drawingsRef.current[index];
               if (drawing) forEachPoint(drawing, (point) => { point.x += action.dx; point.y += action.dy; });
             });
+            histRef.current.push(action);
+          } else if (action.kind === "resize") {
+            action.indices.forEach((index, order) => { const drawing = drawingsRef.current[index]; if (drawing) applySnapshot(drawing, action.after[order]); });
             histRef.current.push(action);
           } else {
             action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.to; });
@@ -1609,6 +1657,17 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     if (tool === "select" || (hoverEditRef.current && !armedRef.current)) {
       // Object editing: click an object to select / move it, drag on empty space for a box selection.
       const here = { x: event.clientX, y: event.clientY };
+      const selectedList = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
+      if (selectedList.length > 0) {
+        const boxes = selectedList.map(drawingBounds);
+        const u = { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
+        const handle = selectionHandles(u).find((h) => Math.abs(h.x - here.x) <= 7 && Math.abs(h.y - here.y) <= 7);
+        if (handle) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          dragRef.current = { kind: "resize", handle, before: selectedList.map(takeSnapshot), scaleX: 1, scaleY: 1 };
+          return;
+        }
+      }
       let hit = -1;
       for (let i = drawingsRef.current.length - 1; i >= 0; i -= 1) {
         if (hitDrawing(drawingsRef.current[i], here)) { hit = i; break; }
@@ -1772,7 +1831,30 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     }
     const drag = dragRef.current;
     if (drag) {
-      if (drag.kind === "move") {
+      if (drag.kind === "resize") {
+        const h = drag.handle;
+        const tx = h.x - h.ax;
+        const ty = h.y - h.ay;
+        let sx = h.sx && Math.abs(tx) > 1 ? (point.x - h.ax) / tx : 1;
+        let sy = h.sy && Math.abs(ty) > 1 ? (point.y - h.ay) / ty : 1;
+        sx = Math.max(0.05, sx);
+        sy = Math.max(0.05, sy);
+        if (h.sx && h.sy) sx = sy = Math.max(sx, sy);
+        drag.scaleX = sx;
+        drag.scaleY = sy;
+        const factor = h.sx && h.sy ? sx : h.sx ? sx : sy;
+        selectedRef.current.forEach((index, order) => {
+          const drawing = drawingsRef.current[index];
+          const saved = drag.before[order];
+          if (!drawing || !saved) return;
+          let i = 0;
+          forEachPoint(drawing, (p) => {
+            const o = saved.points[i++];
+            if (o) { p.x = h.ax + (o.x - h.ax) * sx; p.y = h.ay + (o.y - h.ay) * sy; }
+          });
+          if (drawing.tool === "text" || drawing.tool === "number") drawing.width = Math.max(1, Math.round(saved.width * factor));
+        });
+      } else if (drag.kind === "move") {
         const dx = point.x - drag.last.x;
         const dy = point.y - drag.last.y;
         selectedRef.current.forEach((index) => {
@@ -1809,7 +1891,11 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     if (drag) {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       dragRef.current = null;
-      if (drag.kind === "move") {
+      if (drag.kind === "resize") {
+        const indices = [...selectedRef.current];
+        const after = indices.map((index) => takeSnapshot(drawingsRef.current[index]));
+        if (drag.scaleX !== 1 || drag.scaleY !== 1) notifyHistory({ kind: "resize", indices, before: drag.before, after });
+      } else if (drag.kind === "move") {
         if (drag.dx !== 0 || drag.dy !== 0) notifyHistory({ kind: "move", indices: [...selectedRef.current], dx: drag.dx, dy: drag.dy });
       } else {
         const x1 = Math.min(drag.start.x, drag.end.x);

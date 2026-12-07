@@ -317,7 +317,7 @@
 - 後續：第二階段基本繪圖工具列（canvas 覆蓋層）、第三階段進階工具。
 - 第二階段（Mac 基本繪圖）：`src-tauri/src/app/mac_drawing.rs`。每個螢幕一個透明置頂 webview（`index.html?mode=drawing&i=N`，label `drawing-canvas-N`），用 `screen-drawing.tsx` 的畫布模式繪製；工具列透過 `drawing-command` 事件控制（tool/color/width/clear/undo/redo）。復原／重做為跨螢幕全域堆疊（畫布完成筆畫後呼叫 `mac_drawing_push`）。pointer/select 工具時畫布 `set_ignore_cursor_events(true)` 讓滑鼠穿透。視窗層級：畫布 3（floating）、工具列 25、截圖選取與便利貼 26。支援工具：筆、橡皮擦、直線、箭頭、矩形、橢圓、文字、編號、勾、叉；
 - 第三階段：圓形選單、折線箭頭、尺、量角器、馬賽克、存 PNG。
-- 第四階段：選取物件（點選／框選／拖曳移動／Delete 刪除所選、改色套用到所選；畫布端以動作式歷史〔add/delete/move/recolor〕支援復原重做，每個動作仍呼叫 `mac_drawing_push` 保持全域堆疊一致）、Alt 單按切換「物件編輯」（`hoverEditRef`，任何繪圖工具下點到物件即選取移動）、存成 JSON（`export_json`：畫布回傳 `collect` 結果→乾淨螢幕截圖〔暫時隱藏工具列與畫布〕＋ `canvasDrawings`；沿用 `keyviz-drawing` 外層格式，Windows 版讀取時只會看到圖片）、開啟 JSON（`open_json`：還原背景圖與物件，之後存檔覆寫原檔並關閉；釘選用的區域 JSON 仍開成便利貼）、螢幕放大鏡（`set_zoom`：畫布顯示快照放大，滾輪調倍率，Esc 離開）。選取狀態由 `mac_drawing_selection` 回報，`delete_selection_or_clear` 依此決定刪選取或清除。
+- 第四階段：選取物件（點選／框選／拖曳移動／八個控制點縮放／Delete 刪除所選、改色套用到所選；畫布端以動作式歷史〔add/delete/move/recolor〕支援復原重做，每個動作仍呼叫 `mac_drawing_push` 保持全域堆疊一致）、Alt 單按切換「物件編輯」（`hoverEditRef`，任何繪圖工具下點到物件即選取移動）、存成 JSON（`export_json`：畫布回傳 `collect` 結果→乾淨螢幕截圖〔暫時隱藏工具列與畫布〕＋ `canvasDrawings`；沿用 `keyviz-drawing` 外層格式，Windows 版讀取時只會看到圖片）、開啟 JSON（`open_json`：還原背景圖與物件，之後存檔覆寫原檔並關閉；釘選用的區域 JSON 仍開成便利貼）、螢幕放大鏡（`set_zoom`：畫布顯示快照放大，滾輪調倍率，Esc 離開）。選取狀態由 `mac_drawing_selection` 回報，`delete_selection_or_clear` 依此決定刪選取或清除。
 
 ## 待辦（Mac 版全部完成、一起發佈正式版時處理）
 - Windows 版的「雙向箭頭」與「折線箭頭」：粗線的圓頭會從箭頭尖端凸出，箭頭看起來不夠尖（Mac 版已改成線段停在箭頭底部、箭頭加大，Windows 版需做同樣的修正）。
