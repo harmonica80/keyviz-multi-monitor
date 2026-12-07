@@ -1,6 +1,6 @@
-use serde::Deserialize;
+use serde::{Deserialize, Serialize};
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeKeyVisual {
     pub update_sequence: u64,
@@ -16,13 +16,13 @@ pub struct NativeKeyVisual {
     pub background_color: String,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeKeyGroup {
     pub keys: Vec<NativeKeyItem>,
 }
 
-#[derive(Clone, Deserialize)]
+#[derive(Clone, Deserialize, Serialize)]
 #[serde(rename_all = "camelCase")]
 pub struct NativeKeyItem {
     pub label: String,
@@ -690,14 +690,19 @@ mod platform {
 
         pub fn update(
             &self,
-            _visual: NativeKeyVisual,
-            _monitor_position: (i32, i32),
-            _monitor_size: (u32, u32),
+            visual: NativeKeyVisual,
+            monitor_position: (i32, i32),
+            monitor_size: (u32, u32),
             _scale: f64,
         ) {
+            if let Ok(value) = serde_json::to_value(&visual) {
+                crate::app::mac_overlays::key_update(value, monitor_position, monitor_size);
+            }
         }
 
-        pub fn hide(&self) {}
+        pub fn hide(&self) {
+            crate::app::mac_overlays::key_hide();
+        }
     }
 }
 

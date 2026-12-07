@@ -13,6 +13,8 @@ const Settings = lazy(() => import("./pages/settings"));
 const SnipPage = lazy(() => import("./pages/snip"));
 const PinNotePage = lazy(() => import("./pages/pin-note"));
 const ConfirmPage = lazy(() => import("./pages/confirm"));
+const MacKeysPage = lazy(() => import("./pages/mac-overlays").then((module) => ({ default: module.MacKeysPage })));
+const MacCursorPage = lazy(() => import("./pages/mac-overlays").then((module) => ({ default: module.MacCursorPage })));
 
 class AppErrorBoundary extends Component<
   { children: ReactNode },
@@ -49,6 +51,13 @@ function App() {
         <Suspense fallback={null}>
           {mode === "snip" ? <SnipPage /> : mode === "pin" ? <PinNotePage /> : <ConfirmPage />}
         </Suspense>
+      </AppErrorBoundary>
+    );
+  }
+  if (mode === "keys" || mode === "cursor") {
+    return (
+      <AppErrorBoundary>
+        <Suspense fallback={null}>{mode === "keys" ? <MacKeysPage /> : <MacCursorPage />}</Suspense>
       </AppErrorBoundary>
     );
   }

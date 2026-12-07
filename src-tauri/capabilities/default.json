@@ -8,6 +8,8 @@
     "drawing",
     "drawing-toolbar",
     "drawing-canvas-*",
+    "key-overlay-web",
+    "cursor-overlay-web",
     "snip",
     "pin-*",
     "confirm-*"

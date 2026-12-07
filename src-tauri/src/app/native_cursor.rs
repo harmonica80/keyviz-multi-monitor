@@ -389,14 +389,15 @@ mod platform {
 
         pub fn update(
             &self,
-            _x: f64,
-            _y: f64,
-            _size: f64,
-            _color: &str,
-            _opacity: f64,
-            _thickness: f64,
-            _visible: bool,
+            x: f64,
+            y: f64,
+            size: f64,
+            color: &str,
+            opacity: f64,
+            thickness: f64,
+            visible: bool,
         ) {
+            crate::app::mac_overlays::cursor_update(x, y, size, color, opacity, thickness, visible);
         }
     }
 }

@@ -4,6 +4,7 @@ pub mod diagnostics;
 pub mod event;
 pub mod export_io;
 pub mod mac_drawing;
+pub mod mac_overlays;
 pub mod native_cursor;
 pub mod native_drawing;
 pub mod native_keys;

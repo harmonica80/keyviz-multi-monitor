@@ -1204,6 +1204,7 @@ pub fn run() {
         .plugin(tauri_plugin_opener::init())
         .setup(|app| {
             let app_handle = app.handle();
+            app::mac_overlays::init(app_handle);
             app::diagnostics::init_file_logging(app_handle);
             start_monitor_watcher(app_handle.clone());
             let mut app_state = AppState::new(&app_handle);
@@ -1413,6 +1414,8 @@ pub fn run() {
             app::mac_drawing::mac_drawing_radial_pending,
             app::mac_drawing::mac_drawing_capture_screen,
             app::mac_drawing::mac_drawing_selection,
+            app::mac_overlays::mac_overlay_key_state,
+            app::mac_overlays::mac_overlay_cursor_state,
             app::mac_drawing::mac_drawing_delete,
             app::mac_drawing::mac_drawing_collect_result,
             app::mac_drawing::mac_drawing_loaded_image,
