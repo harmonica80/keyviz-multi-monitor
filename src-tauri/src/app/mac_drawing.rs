@@ -303,8 +303,26 @@ pub fn clear(app: &AppHandle) {
     emit_history(app);
 }
 
+static LAST_DELETE: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+/// The Delete key from a web page (the keyboard hook may report the same press).
+#[tauri::command]
+pub fn mac_drawing_delete(app: AppHandle) {
+    if state().count > 0 {
+        delete_selection_or_clear(&app);
+    }
+}
+
 /// Delete key: removes the selected objects, or clears the screen when nothing is selected.
 pub fn delete_selection_or_clear(app: &AppHandle) {
+    {
+        // One key press can arrive from the keyboard hook and from the web page.
+        let mut last = LAST_DELETE.lock().unwrap_or_else(|p| p.into_inner());
+        if last.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(300)) {
+            return;
+        }
+        *last = Some(std::time::Instant::now());
+    }
     let (index, count) = state().selected;
     if count > 0 {
         let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "deleteSelection" }));

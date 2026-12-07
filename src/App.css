@@ -866,8 +866,8 @@ body,
 
 .radial-icon {
   position: absolute;
-  width: 24px;
-  height: 24px;
+  width: 16px;
+  height: 16px;
   transform: translate(-50%, -50%);
   pointer-events: none;
 }
@@ -884,12 +884,36 @@ body,
 
 .radial-color {
   position: absolute;
-  width: 20px;
-  height: 20px;
+  width: 13px;
+  height: 13px;
   padding: 0;
   transform: translate(-50%, -50%);
   border: 2px solid #fff;
   border-radius: 50%;
   box-shadow: 0 0 0 1px rgb(0 0 0 / 35%);
   cursor: pointer;
+}
+
+.number-adjust {
+  position: fixed;
+  display: flex;
+  gap: 4px;
+  transform: translateY(-50%);
+  z-index: 15;
+}
+
+.number-adjust button {
+  width: 26px;
+  height: 26px;
+  padding: 0;
+  border: 1px solid #3b82f6;
+  border-radius: 6px;
+  background: #fff;
+  color: #1d4ed8;
+  font: 600 16px/1 system-ui, sans-serif;
+  cursor: pointer;
+}
+
+.number-adjust button:hover {
+  background: #dbeafe;
 }

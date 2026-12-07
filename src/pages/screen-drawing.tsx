@@ -37,7 +37,7 @@ type Point = { x: number; y: number };
 type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
 /** arrow: 0 single, 1 double, 2 dot at the tail; dash: dashed line; measure: show the length. */
-type ShapeStyle = { arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean; source?: { bitmap: ImageBitmap; scale: number } };
+type ShapeStyle = { scale?: number; arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean; source?: { bitmap: ImageBitmap; scale: number } };
 type Drawing =
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
   | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
@@ -205,7 +205,7 @@ const drawRuler = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => 
 
 /** Half-circle protractor centered on drawing.start: outer scale 0 -> 180, inner 180 -> 0. */
 const drawProtractor = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) => {
-  const radius = 180;
+  const radius = 180 * (drawing.style?.scale ?? 1);
   context.translate(drawing.start.x, drawing.start.y);
   context.beginPath();
   context.moveTo(-radius, 0);
@@ -492,8 +492,9 @@ type Action =
   | { kind: "delete"; items: { index: number; drawing: Drawing }[] }
   | { kind: "move"; indices: number[]; dx: number; dy: number }
   | { kind: "recolor"; items: { index: number; from: string; to: string }[] }
-  | { kind: "resize"; indices: number[]; before: Snapshot[]; after: Snapshot[] };
-type Snapshot = { points: Point[]; width: number };
+  | { kind: "resize"; indices: number[]; before: Snapshot[]; after: Snapshot[] }
+  | { kind: "value"; index: number; from: number; to: number };
+type Snapshot = { points: Point[]; width: number; scale?: number };
 type Handle = { id: string; x: number; y: number; ax: number; ay: number; sx: boolean; sy: boolean };
 
 const measureContext = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
@@ -509,12 +510,23 @@ const forEachPoint = (drawing: Drawing, visit: (point: Point) => void) => {
 const takeSnapshot = (drawing: Drawing): Snapshot => {
   const points: Point[] = [];
   forEachPoint(drawing, (point) => points.push({ x: point.x, y: point.y }));
-  return { points, width: drawing.width };
+  return { points, width: drawing.width, scale: "style" in drawing ? drawing.style?.scale : undefined };
 };
 const applySnapshot = (drawing: Drawing, snapshot: Snapshot) => {
   let i = 0;
   forEachPoint(drawing, (point) => { const saved = snapshot.points[i++]; if (saved) { point.x = saved.x; point.y = saved.y; } });
   drawing.width = snapshot.width;
+  if (drawing.tool === "protractor") drawing.style = { ...drawing.style, scale: snapshot.scale };
+};
+/** Scales a drawing about (ax, ay): points move, text / number grow, the protractor radius follows. */
+const scaleDrawing = (drawing: Drawing, saved: Snapshot, ax: number, ay: number, sx: number, sy: number, factor: number) => {
+  let i = 0;
+  forEachPoint(drawing, (p) => {
+    const o = saved.points[i++];
+    if (o) { p.x = ax + (o.x - ax) * sx; p.y = ay + (o.y - ay) * sy; }
+  });
+  if (drawing.tool === "text" || drawing.tool === "number") drawing.width = Math.max(1, saved.width * factor);
+  if (drawing.tool === "protractor") drawing.style = { ...drawing.style, scale: Math.max(0.1, (saved.scale ?? 1) * factor) };
 };
 
 const drawingBounds = (drawing: Drawing): Bounds => {
@@ -532,10 +544,24 @@ const drawingBounds = (drawing: Drawing): Bounds => {
     const radius = 14 + drawing.width * 2;
     return { x1: drawing.center.x - radius, y1: drawing.center.y - radius, x2: drawing.center.x + radius, y2: drawing.center.y + radius };
   }
+  if (drawing.tool === "protractor") {
+    const radius = 180 * (drawing.style?.scale ?? 1);
+    return { x1: drawing.start.x - radius - 4, y1: drawing.start.y - radius - 4, x2: drawing.start.x + radius + 4, y2: drawing.start.y + 10 };
+  }
+  if (drawing.tool === "ruler") {
+    const dx = drawing.end.x - drawing.start.x;
+    const dy = drawing.end.y - drawing.start.y;
+    const length = Math.hypot(dx, dy) || 1;
+    const nx = (-dy / length) * 52;
+    const ny = (dx / length) * 52;
+    const cx = [drawing.start.x, drawing.end.x, drawing.start.x + nx, drawing.end.x + nx];
+    const cy = [drawing.start.y, drawing.end.y, drawing.start.y + ny, drawing.end.y + ny];
+    return { x1: Math.min(...cx) - 3, y1: Math.min(...cy) - 3, x2: Math.max(...cx) + 3, y2: Math.max(...cy) + 3 };
+  }
   const xs: number[] = [];
   const ys: number[] = [];
   forEachPoint(drawing, (point) => { xs.push(point.x); ys.push(point.y); });
-  const extra = drawing.tool === "ruler" || drawing.tool === "protractor" ? 24 : pad;
+  const extra = pad;
   return { x1: Math.min(...xs) - extra, y1: Math.min(...ys) - extra, x2: Math.max(...xs) + extra, y2: Math.max(...ys) + extra };
 };
 
@@ -682,6 +708,11 @@ export default function ScreenDrawing() {
     if (!isToolbar) return;
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.target instanceof Element && event.target.closest("textarea, input:not([type='range']), [contenteditable='true']")) return;
+      if (event.key === "Delete" && tool !== "pointer") {
+        event.preventDefault();
+        void invoke("mac_drawing_delete").catch(console.error);
+        return;
+      }
       const action = radialToolbarKeyAction(event, radialShortcut, tool === "pointer");
       if (!action) return;
       event.preventDefault();
@@ -716,6 +747,9 @@ export default function ScreenDrawing() {
     | null
   >(null);
   const hoverEditRef = useRef(false);
+  const [numberUi, setNumberUi] = useState<{ x: number; y: number; index: number } | null>(null);
+  const numberUiKey = useRef("");
+  const wheelRef = useRef<{ indices: number[]; before: Snapshot[]; timer: number } | null>(null);
   /** Screen magnifier: a snapshot of this screen shown enlarged around the cursor. */
   const zoomRef = useRef<{ bitmap: ImageBitmap; level: number; x: number; y: number } | null>(null);
   const backgroundRef = useRef<ImageBitmap | null>(null);
@@ -831,6 +865,18 @@ export default function ScreenDrawing() {
       context.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
     });
     const chosen = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
+    // +/- buttons next to a selected number marker.
+    const numberIndex = selectedRef.current.find((index) => drawingsRef.current[index]?.tool === "number");
+    let nextUi: { x: number; y: number; index: number } | null = null;
+    if (numberIndex !== undefined && !dragRef.current) {
+      const nb = drawingBounds(drawingsRef.current[numberIndex]);
+      nextUi = { x: Math.round(nb.x2 + 10), y: Math.round((nb.y1 + nb.y2) / 2), index: numberIndex };
+    }
+    const uiKey = nextUi ? `${nextUi.x},${nextUi.y},${nextUi.index}` : "";
+    if (uiKey !== numberUiKey.current) {
+      numberUiKey.current = uiKey;
+      setNumberUi(nextUi);
+    }
     if (chosen.length > 0) {
       const boxes = chosen.map(drawingBounds);
       const u = { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
@@ -1359,6 +1405,10 @@ export default function ScreenDrawing() {
           } else if (action.kind === "resize") {
             action.indices.forEach((index, order) => { const drawing = drawingsRef.current[index]; if (drawing) applySnapshot(drawing, action.before[order]); });
             redoActRef.current.push(action);
+          } else if (action.kind === "value") {
+            const drawing = drawingsRef.current[action.index];
+            if (drawing && drawing.tool === "number") drawing.value = action.from;
+            redoActRef.current.push(action);
           } else {
             action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.from; });
             redoActRef.current.push(action);
@@ -1386,6 +1436,10 @@ export default function ScreenDrawing() {
             histRef.current.push(action);
           } else if (action.kind === "resize") {
             action.indices.forEach((index, order) => { const drawing = drawingsRef.current[index]; if (drawing) applySnapshot(drawing, action.after[order]); });
+            histRef.current.push(action);
+          } else if (action.kind === "value") {
+            const drawing = drawingsRef.current[action.index];
+            if (drawing && drawing.tool === "number") drawing.value = action.to;
             histRef.current.push(action);
           } else {
             action.items.forEach((item) => { const drawing = drawingsRef.current[item.index]; if (drawing) drawing.color = item.to; });
@@ -1485,6 +1539,10 @@ export default function ScreenDrawing() {
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") { if (!event.repeat) altPending = true; }
       else altPending = false;
+      if (event.key === "Delete" && !(event.target instanceof HTMLInputElement) && !zoomRef.current) {
+        event.preventDefault();
+        void invoke("mac_drawing_delete").catch(console.error);
+      }
       if (event.code === "Escape" && zoomRef.current) {
         void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
       }
@@ -1652,6 +1710,41 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     void invoke("drawing_set_tool", { tool: "pointer" });
   }, [isToolbar, tool, toolbarItems]);
 
+  const adjustNumber = (delta: number) => {
+    if (!numberUi) return;
+    const drawing = drawingsRef.current[numberUi.index];
+    if (!drawing || drawing.tool !== "number") return;
+    const next = Math.max(1, drawing.value + delta);
+    if (next === drawing.value) return;
+    notifyHistory({ kind: "value", index: numberUi.index, from: drawing.value, to: next });
+    drawing.value = next;
+    redraw();
+  };
+
+  /** Mouse wheel over a selection: grow / shrink the selected objects around their center. */
+  const scaleSelection = (up: boolean) => {
+    const indices = [...selectedRef.current];
+    const list = indices.map((index) => drawingsRef.current[index]);
+    if (list.some((item) => !item)) return;
+    if (!wheelRef.current) wheelRef.current = { indices, before: list.map(takeSnapshot), timer: 0 };
+    window.clearTimeout(wheelRef.current.timer);
+    const factor = up ? 1.06 : 1 / 1.06;
+    const boxes = list.map(drawingBounds);
+    const cx = (Math.min(...boxes.map((b) => b.x1)) + Math.max(...boxes.map((b) => b.x2))) / 2;
+    const cy = (Math.min(...boxes.map((b) => b.y1)) + Math.max(...boxes.map((b) => b.y2))) / 2;
+    list.forEach((drawing) => {
+      scaleDrawing(drawing, takeSnapshot(drawing), cx, cy, factor, factor, factor);
+    });
+    redraw();
+    wheelRef.current.timer = window.setTimeout(() => {
+      const gesture = wheelRef.current;
+      wheelRef.current = null;
+      if (!gesture) return;
+      const after = gesture.indices.map((index) => takeSnapshot(drawingsRef.current[index]));
+      notifyHistory({ kind: "resize", indices: gesture.indices, before: gesture.before, after });
+    }, 400);
+  };
+
   const onPointerDown = (event: PointerEvent<HTMLCanvasElement>) => {
     if (tool === "pointer" || zoomRef.current) return;
     if (tool === "select" || (hoverEditRef.current && !armedRef.current)) {
@@ -1814,6 +1907,10 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       redraw();
       return;
     }
+    if (selectedRef.current.length > 0 && (tool === "select" || hoverEditRef.current)) {
+      scaleSelection(event.deltaY < 0);
+      return;
+    }
     if (tool === "pointer" || tool === "select") return;
     const next = Math.min(maxWidth, Math.max(minWidth, width + (event.deltaY < 0 ? 1 : -1)));
     if (next === width) return;
@@ -1846,13 +1943,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
         selectedRef.current.forEach((index, order) => {
           const drawing = drawingsRef.current[index];
           const saved = drag.before[order];
-          if (!drawing || !saved) return;
-          let i = 0;
-          forEachPoint(drawing, (p) => {
-            const o = saved.points[i++];
-            if (o) { p.x = h.ax + (o.x - h.ax) * sx; p.y = h.ay + (o.y - h.ay) * sy; }
-          });
-          if (drawing.tool === "text" || drawing.tool === "number") drawing.width = Math.max(1, Math.round(saved.width * factor));
+          if (drawing && saved) scaleDrawing(drawing, saved, h.ax, h.ay, sx, sy, factor);
         });
       } else if (drag.kind === "move") {
         const dx = point.x - drag.last.x;
@@ -1973,6 +2064,12 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
             }}
             onClose={closeRadial}
           />
+        )}
+        {numberUi && (
+          <div className="number-adjust" style={{ left: numberUi.x, top: numberUi.y }}>
+            <button type="button" aria-label="-" onClick={() => adjustNumber(-1)}>−</button>
+            <button type="button" aria-label="+" onClick={() => adjustNumber(1)}>+</button>
+          </div>
         )}
         {textEditor && (
           <input

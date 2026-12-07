@@ -2,9 +2,10 @@ import { DRAWING_TOOL_BY_ID, type DrawingTool } from "@/lib/drawing-tools";
 import { drawingThemeVariables } from "@/lib/drawing-themes";
 import { useState } from "react";
 
-const OUTER = 150;
-const MIDDLE = 100;
-const INNER = 54;
+// Same size as the Windows circular menu (outer radius 78).
+const OUTER = 78;
+const MIDDLE = 52;
+const INNER = 28;
 
 const polar = (radius: number, angle: number) => [Math.cos(angle) * radius, Math.sin(angle) * radius];
 
@@ -74,7 +75,7 @@ export function RadialMenu({ x, y, tools, colors, style, activeTool, onTool, onC
           <button
             key={color + index}
             className="radial-color"
-            style={{ left: OUTER + (index === 0 ? -20 : 20), top: OUTER, background: color }}
+            style={{ left: OUTER + (index === 0 ? -10 : 10), top: OUTER, background: color }}
             aria-label={color}
             onClick={() => onColor(color)}
           />
