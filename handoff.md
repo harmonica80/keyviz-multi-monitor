@@ -326,4 +326,4 @@
 - 待辦：無。
 
 ## v1.0.65
-- 見 `release-notes-v1.0.65.md`。分支 `claude-fix-1.0.65`（Windows／Mac 共同建置）。工具列方向記憶：`drawing_toolbar.ts` 新增持久化 `lastEdge`（top/bottom/null），`handleToolbarDrag` 記錄，`screen-drawing.tsx` 開啟時（mount 與 `drawing-toolbar-reset-orientation`）優先套用；設定「開啟位置」`setSide` 會清除。README 維持 v1.0.64（正式版）。需使用者實機確認。
+- 見 `release-notes-v1.0.65.md`。分支 `claude-fix-1.0.65`（Windows／Mac 共同建置）。工具列方向記憶：`drawing_toolbar.ts` 新增持久化 `lastEdge`（top/bottom/null），`handleToolbarDrag` 記錄，`screen-drawing.tsx` 開啟時（mount 與 `drawing-toolbar-reset-orientation`）優先套用；設定「開啟位置」`setSide` 會清除。已發佈為正式版 v1.0.65（main fast-forward，Windows 與 Mac 皆以 workflow_dispatch release_tag=v1.0.65 發行）。
