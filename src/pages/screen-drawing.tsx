@@ -38,12 +38,13 @@ type TextEditor = { start: Point; value: string; color: string; width: number };
 type Tool = DrawingTool;
 /** arrow: 0 single, 1 double, 2 dot at the tail; dash: dashed line; measure: show the length. */
 type ShapeStyle = { scale?: number; arrow?: number; dash?: boolean; measure?: boolean; unit?: number; fill?: boolean; source?: { bitmap: ImageBitmap; scale: number } };
-type Drawing =
+type Drawing = (
   | { tool: "pen" | "eraser"; points: Point[]; color: string; width: number }
   | { tool: "line" | "arrow" | "rectangle" | "ellipse" | "check-mark" | "cross-mark" | "mosaic" | "ruler" | "protractor"; start: Point; end: Point; color: string; width: number; style?: ShapeStyle }
   | { tool: "poly"; points: Point[]; color: string; width: number; dash: boolean }
   | { tool: "text"; start: Point; text: string; color: string; width: number; outline?: string | null }
-  | { tool: "number"; center: Point; value: number; color: string; width: number; rounded?: boolean; label?: number };
+  | { tool: "number"; center: Point; value: number; color: string; width: number; rounded?: boolean; label?: number }
+) & { /** Rotation (radians) about the drawing's own center. */ rot?: number };
 type DrawingCommand =
   | { type: "tool"; value: Tool }
   | { type: "color"; value: string }
@@ -269,6 +270,20 @@ const numberText = (value: number, label: number) => {
 };
 
 const renderDrawing = (context: CanvasRenderingContext2D, drawing: Drawing) => {
+  if (drawing.rot) {
+    const center = rotationCenter(drawing);
+    context.save();
+    context.translate(center.x, center.y);
+    context.rotate(drawing.rot);
+    context.translate(-center.x, -center.y);
+    renderDrawingBase(context, drawing);
+    context.restore();
+    return;
+  }
+  renderDrawingBase(context, drawing);
+};
+
+const renderDrawingBase = (context: CanvasRenderingContext2D, drawing: Drawing) => {
   context.save();
   context.lineCap = "round";
   context.lineJoin = "round";
@@ -494,7 +509,7 @@ type Action =
   | { kind: "recolor"; items: { index: number; from: string; to: string }[] }
   | { kind: "resize"; indices: number[]; before: Snapshot[]; after: Snapshot[] }
   | { kind: "value"; index: number; from: number; to: number };
-type Snapshot = { points: Point[]; width: number; scale?: number };
+type Snapshot = { points: Point[]; width: number; scale?: number; rot?: number };
 type Handle = { id: string; x: number; y: number; ax: number; ay: number; sx: boolean; sy: boolean };
 
 const measureContext = typeof document !== "undefined" ? document.createElement("canvas").getContext("2d") : null;
@@ -510,12 +525,13 @@ const forEachPoint = (drawing: Drawing, visit: (point: Point) => void) => {
 const takeSnapshot = (drawing: Drawing): Snapshot => {
   const points: Point[] = [];
   forEachPoint(drawing, (point) => points.push({ x: point.x, y: point.y }));
-  return { points, width: drawing.width, scale: "style" in drawing ? drawing.style?.scale : undefined };
+  return { points, width: drawing.width, scale: "style" in drawing ? drawing.style?.scale : undefined, rot: drawing.rot };
 };
 const applySnapshot = (drawing: Drawing, snapshot: Snapshot) => {
   let i = 0;
   forEachPoint(drawing, (point) => { const saved = snapshot.points[i++]; if (saved) { point.x = saved.x; point.y = saved.y; } });
   drawing.width = snapshot.width;
+  drawing.rot = snapshot.rot;
   if (drawing.tool === "protractor") drawing.style = { ...drawing.style, scale: snapshot.scale };
 };
 /** Scales a drawing about (ax, ay): points move, text / number grow, the protractor radius follows. */
@@ -529,7 +545,7 @@ const scaleDrawing = (drawing: Drawing, saved: Snapshot, ax: number, ay: number,
   if (drawing.tool === "protractor") drawing.style = { ...drawing.style, scale: Math.max(0.1, (saved.scale ?? 1) * factor) };
 };
 
-const drawingBounds = (drawing: Drawing): Bounds => {
+const baseBounds = (drawing: Drawing): Bounds => {
   const pad = Math.max(4, drawing.width / 2 + 3);
   if (drawing.tool === "text") {
     const size = Math.max(18, drawing.width * 4);
@@ -565,6 +581,29 @@ const drawingBounds = (drawing: Drawing): Bounds => {
   return { x1: Math.min(...xs) - extra, y1: Math.min(...ys) - extra, x2: Math.max(...xs) + extra, y2: Math.max(...ys) + extra };
 };
 
+/** The point a drawing turns around: its start for the protractor, else the middle of its box. */
+const rotationCenter = (drawing: Drawing): Point => {
+  if (drawing.tool === "protractor") return { x: drawing.start.x, y: drawing.start.y };
+  const b = baseBounds(drawing);
+  return { x: (b.x1 + b.x2) / 2, y: (b.y1 + b.y2) / 2 };
+};
+
+const drawingBounds = (drawing: Drawing): Bounds => {
+  const b = baseBounds(drawing);
+  if (!drawing.rot) return b;
+  const c = rotationCenter(drawing);
+  const cos = Math.cos(drawing.rot);
+  const sin = Math.sin(drawing.rot);
+  const corners = [[b.x1, b.y1], [b.x2, b.y1], [b.x2, b.y2], [b.x1, b.y2]].map(([x, y]) => ({
+    x: c.x + (x - c.x) * cos - (y - c.y) * sin,
+    y: c.y + (x - c.x) * sin + (y - c.y) * cos,
+  }));
+  return { x1: Math.min(...corners.map((p) => p.x)), y1: Math.min(...corners.map((p) => p.y)), x2: Math.max(...corners.map((p) => p.x)), y2: Math.max(...corners.map((p) => p.y)) };
+};
+
+/** Tools whose rotation is baked into their points (the rest keep a `rot` angle). */
+const rotatesPoints = (drawing: Drawing) => ["pen", "poly", "line", "arrow", "ruler"].includes(drawing.tool);
+
 const distanceToSegment = (p: Point, a: Point, b: Point) => {
   const dx = b.x - a.x;
   const dy = b.y - a.y;
@@ -573,8 +612,15 @@ const distanceToSegment = (p: Point, a: Point, b: Point) => {
   return Math.hypot(p.x - (a.x + t * dx), p.y - (a.y + t * dy));
 };
 
-const hitDrawing = (drawing: Drawing, point: Point) => {
+const hitDrawing = (drawing: Drawing, original: Point) => {
   if (drawing.tool === "eraser") return false;
+  let point = original;
+  if (drawing.rot) {
+    const c = rotationCenter(drawing);
+    const cos = Math.cos(-drawing.rot);
+    const sin = Math.sin(-drawing.rot);
+    point = { x: c.x + (original.x - c.x) * cos - (original.y - c.y) * sin, y: c.y + (original.x - c.x) * sin + (original.y - c.y) * cos };
+  }
   const reach = Math.max(8, drawing.width / 2 + 6);
   if (drawing.tool === "pen" || drawing.tool === "poly") {
     const pts = drawing.points;
@@ -583,8 +629,33 @@ const hitDrawing = (drawing: Drawing, point: Point) => {
     return false;
   }
   if (drawing.tool === "line" || drawing.tool === "arrow") return distanceToSegment(point, drawing.start, drawing.end) <= reach;
-  const b = drawingBounds(drawing);
+  const b = baseBounds(drawing);
   return point.x >= b.x1 && point.x <= b.x2 && point.y >= b.y1 && point.y <= b.y2;
+};
+
+const unionBounds = (list: Drawing[]): Bounds => {
+  const boxes = list.map(drawingBounds);
+  return { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
+};
+/** The rotation knob sits above the middle of the top edge. */
+const ROTATE_OFFSET = 28;
+const rotateKnob = (b: Bounds): Point => ({ x: (b.x1 + b.x2) / 2, y: b.y1 - ROTATE_OFFSET });
+
+/** Turns every selected drawing by `angle` around `center`, starting from its saved snapshot. */
+const rotateDrawing = (drawing: Drawing, saved: Snapshot, center: Point, angle: number) => {
+  applySnapshot(drawing, saved);
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  const turn = (p: Point): Point => ({ x: center.x + (p.x - center.x) * cos - (p.y - center.y) * sin, y: center.y + (p.x - center.x) * sin + (p.y - center.y) * cos });
+  if (rotatesPoints(drawing)) {
+    forEachPoint(drawing, (p) => { const next = turn(p); p.x = next.x; p.y = next.y; });
+    return;
+  }
+  if (drawing.tool === "mosaic") return;
+  const before = rotationCenter(drawing);
+  const after = turn(before);
+  forEachPoint(drawing, (p) => { p.x += after.x - before.x; p.y += after.y - before.y; });
+  drawing.rot = (saved.rot ?? 0) + angle;
 };
 
 /** The eight resize handles around a selection; (ax, ay) is the fixed opposite point. */
@@ -744,9 +815,11 @@ export default function ScreenDrawing() {
     | { kind: "move"; last: Point; dx: number; dy: number }
     | { kind: "box"; start: Point; end: Point }
     | { kind: "resize"; handle: Handle; before: Snapshot[]; scaleX: number; scaleY: number }
+    | { kind: "rotate"; center: Point; startAngle: number; before: Snapshot[]; angle: number }
     | null
   >(null);
   const hoverEditRef = useRef(false);
+  const shiftHeldRef = useRef(false);
   const [numberUi, setNumberUi] = useState<{ x: number; y: number; index: number } | null>(null);
   const numberUiKey = useRef("");
   const wheelRef = useRef<{ indices: number[]; before: Snapshot[]; timer: number } | null>(null);
@@ -898,10 +971,18 @@ export default function ScreenDrawing() {
       setNumberUi(nextUi);
     }
     if (chosen.length > 0) {
-      const boxes = chosen.map(drawingBounds);
-      const u = { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
+      const u = unionBounds(chosen);
       context.setLineDash([]);
       context.fillStyle = "#ffffff";
+      const knob = rotateKnob(u);
+      context.beginPath();
+      context.moveTo(knob.x, u.y1);
+      context.lineTo(knob.x, knob.y + 6);
+      context.stroke();
+      context.beginPath();
+      context.arc(knob.x, knob.y, 6, 0, Math.PI * 2);
+      context.fill();
+      context.stroke();
       selectionHandles(u).forEach((h) => {
         context.fillRect(h.x - 4, h.y - 4, 8, 8);
         context.strokeRect(h.x - 4, h.y - 4, 8, 8);
@@ -1582,6 +1663,9 @@ export default function ScreenDrawing() {
       }
     };
     const onPointerAny = () => { altPending = false; };
+    const onShift = (event: KeyboardEvent) => { shiftHeldRef.current = event.shiftKey; };
+    window.addEventListener("keydown", onShift);
+    window.addEventListener("keyup", onShift);
     const onKeyDown = (event: KeyboardEvent) => {
       if (event.key === "Alt") { if (!event.repeat) altPending = true; }
       else altPending = false;
@@ -1614,6 +1698,8 @@ export default function ScreenDrawing() {
       window.removeEventListener("resize", resizeCanvas);
       window.removeEventListener("keydown", onKeyDown);
       window.removeEventListener("keyup", onKeyUp);
+      window.removeEventListener("keydown", onShift);
+      window.removeEventListener("keyup", onShift);
       window.removeEventListener("pointerdown", onPointerAny, true);
       void commandListener.then((unlisten) => unlisten());
       void historyListener.then((unlisten) => unlisten());
@@ -1802,8 +1888,14 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       const here = { x: event.clientX, y: event.clientY };
       const selectedList = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
       if (selectedList.length > 0) {
-        const boxes = selectedList.map(drawingBounds);
-        const u = { x1: Math.min(...boxes.map((b) => b.x1)), y1: Math.min(...boxes.map((b) => b.y1)), x2: Math.max(...boxes.map((b) => b.x2)), y2: Math.max(...boxes.map((b) => b.y2)) };
+        const u = unionBounds(selectedList);
+        const knob = rotateKnob(u);
+        if (Math.hypot(here.x - knob.x, here.y - knob.y) <= 10) {
+          event.currentTarget.setPointerCapture(event.pointerId);
+          const center = { x: (u.x1 + u.x2) / 2, y: (u.y1 + u.y2) / 2 };
+          dragRef.current = { kind: "rotate", center, startAngle: Math.atan2(here.y - center.y, here.x - center.x), before: selectedList.map(takeSnapshot), angle: 0 };
+          return;
+        }
         const handle = selectionHandles(u).find((h) => Math.abs(h.x - here.x) <= 7 && Math.abs(h.y - here.y) <= 7);
         if (handle) {
           event.currentTarget.setPointerCapture(event.pointerId);
@@ -1997,7 +2089,17 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   const applyMove = (point: Point) => {
     const drag = dragRef.current;
     if (drag) {
-      if (drag.kind === "resize") {
+      if (drag.kind === "rotate") {
+        let angle = Math.atan2(point.y - drag.center.y, point.x - drag.center.x) - drag.startAngle;
+        // Hold Shift to turn in 15 degree steps.
+        if (shiftHeldRef.current) angle = Math.round(angle / (Math.PI / 12)) * (Math.PI / 12);
+        drag.angle = angle;
+        selectedRef.current.forEach((index, order) => {
+          const drawing = drawingsRef.current[index];
+          const saved = drag.before[order];
+          if (drawing && saved) rotateDrawing(drawing, saved, drag.center, angle);
+        });
+      } else if (drag.kind === "resize") {
         const h = drag.handle;
         const tx = h.x - h.ax;
         const ty = h.y - h.ay;
@@ -2054,7 +2156,11 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     if (drag) {
       if (event.currentTarget.hasPointerCapture(event.pointerId)) event.currentTarget.releasePointerCapture(event.pointerId);
       dragRef.current = null;
-      if (drag.kind === "resize") {
+      if (drag.kind === "rotate") {
+        const indices = [...selectedRef.current];
+        const after = indices.map((index) => takeSnapshot(drawingsRef.current[index]));
+        if (drag.angle !== 0) notifyHistory({ kind: "resize", indices, before: drag.before, after });
+      } else if (drag.kind === "resize") {
         const indices = [...selectedRef.current];
         const after = indices.map((index) => takeSnapshot(drawingsRef.current[index]));
         if (drag.scaleX !== 1 || drag.scaleY !== 1) notifyHistory({ kind: "resize", indices, before: drag.before, after });
