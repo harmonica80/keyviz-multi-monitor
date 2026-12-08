@@ -526,6 +526,12 @@ pub fn configure_radial(app: &AppHandle, tools: Vec<String>, right_click: bool, 
     );
 }
 
+/// In pointer mode with a drawing session open (and no menu / magnifier): Option + click may open the menu.
+pub fn pointer_radial_ready() -> bool {
+    let state = state();
+    state.count > 0 && state.radial_open.is_none() && state.zoom.is_none() && matches!(state.tool.as_str(), "pointer" | "")
+}
+
 /// Opens the circular menu on the screen under the mouse pointer.
 pub fn open_radial(app: &AppHandle) {
     let Ok(cursor) = app.cursor_position() else { return };

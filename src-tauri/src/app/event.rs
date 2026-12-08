@@ -659,6 +659,19 @@ fn process_input_event(
                 }
             }
 
+            // macOS: Option + mouse button in pointer mode opens the circular menu. The canvases let
+            // clicks through there, so only the global listener can see it (the click itself still
+            // reaches the app below; the menu opens on top of it).
+            #[cfg(not(target_os = "windows"))]
+            if matches!(event.event_type, EventType::ButtonPress(Button::Left | Button::Right))
+                && app_state.pressed_keys.iter().any(|key| key == "Alt" || key == "AltGr")
+                && crate::app::mac_drawing::pointer_radial_ready()
+            {
+                let app = app_handle.clone();
+                // Never touch windows while holding the app state lock.
+                thread::spawn(move || crate::app::mac_drawing::open_radial(&app));
+            }
+
             match event.event_type {
                 EventType::ButtonPress(Button::Left) => {
                     if app_state.drawing_input_passthrough {
