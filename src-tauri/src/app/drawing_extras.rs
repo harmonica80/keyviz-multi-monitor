@@ -437,9 +437,10 @@ unsafe fn draw_arrow_line(
     }
     let (ux, uy) = (dx / length, dy / length);
     let (nx, ny) = (-uy, ux);
-    let head_length = (14.0 + width as f64 * 2.6).min(length * 0.45);
-    let head_half = head_length * 0.42;
-    let inset = head_length * 0.3;
+    let head_length = (16.0 + width as f64 * 2.8).min(length * 0.45);
+    let head_half = head_length * 0.45;
+    // The shaft stops near the head's base, so a thick line's round end can't poke out past the tip.
+    let inset = head_length * 0.85;
     let shaft_start = if head_at_start {
         fpoint(start.x as f64 + ux * inset, start.y as f64 + uy * inset)
     } else {

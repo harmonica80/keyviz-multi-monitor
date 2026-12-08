@@ -321,5 +321,6 @@
 - 第五階段：按鍵顯示與游標醒目圈（`mac_overlays.rs`）。Windows 用原生視窗繪製，Mac 原本是空殼；現在各用一個透明、可點穿、層級 1000 的 webview（`index.html?mode=keys` / `mode=cursor`，label `key-overlay-web` / `cursor-overlay-web`，頁面在 `src/pages/mac-overlays.tsx`）。`NativeKeyOverlay::update/hide` 與 `NativeCursorOverlay::update` 的非 Windows 版本轉呼叫 `mac_overlays`；按鍵需要「輸入監控／輔助使用」權限。右鍵圓形選單改成 Windows 版配置（`radial-menu.tsx`）；放大模式可用繪圖工具（視窗固定、游標靠邊時平移），滾輪可縮回 1 倍。
 - 設定視窗「Mac 權限」分頁（僅 Mac 顯示，`mac-permissions.tsx`）：列出螢幕錄製／輸入監控／輔助使用／隱私權與安全性各需要的功能，按鈕呼叫 `open_mac_privacy` 以 `open x-apple.systempreferences:com.apple.preference.security?Privacy_*` 開啟對應頁面（只允許固定四種 pane）。
 
-## 待辦（Mac 版全部完成、一起發佈正式版時處理）
-- Windows 版的「雙向箭頭」與「折線箭頭」：粗線的圓頭會從箭頭尖端凸出，箭頭看起來不夠尖（Mac 版已改成線段停在箭頭底部、箭頭加大，Windows 版需做同樣的修正）。
+## v1.0.64 正式版
+- 已發佈為正式版 v1.0.64（含 Mac 版；main fast-forward，Windows 以 workflow_dispatch release_tag=v1.0.64 發行，Mac 以 `Build macOS app` 的 release_tag=v1.0.64 附上 .dmg）。Windows 雙向／折線箭頭尖端修正已完成（`drawing_extras.rs` 的 `draw_arrow_line`：線段縮到箭頭底部、箭頭加大）。
+- 待辦：無。
