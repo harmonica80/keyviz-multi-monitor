@@ -229,6 +229,10 @@ pub fn set_tool(app: &AppHandle, tool: &str) {
     };
     apply_passthrough(app);
     emit_command(app, count, json!({ "type": "tool", "value": tool }));
+    // The magnifier works on a snapshot, so going back to the mouse pointer leaves it.
+    if tool == "pointer" && state().zoom.is_some() {
+        set_zoom(app, Some(false));
+    }
 }
 
 pub fn set_click_through(app: &AppHandle, enabled: bool) {
