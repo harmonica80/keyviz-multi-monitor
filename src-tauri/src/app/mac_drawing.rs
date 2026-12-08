@@ -654,8 +654,36 @@ pub fn export_screen(app: &AppHandle, kind: &str, dir: Option<String>, all: bool
 
 /// The full-resolution picture of one screen (for the mosaic tool), as PNG bytes.
 #[tauri::command]
-pub fn mac_drawing_capture_screen(app: AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
+pub async fn mac_drawing_capture_screen(app: AppHandle, index: usize, hide_toolbar: Option<bool>) -> Result<tauri::ipc::Response, String> {
     #[cfg(target_os = "macos")]
+    {
+        // The magnifier's snapshot must not contain the toolbar (it would freeze into the picture).
+        let toolbar = if hide_toolbar.unwrap_or(false) { app.get_webview_window("drawing-toolbar") } else { None };
+        if let Some(window) = &toolbar {
+            let _ = window.hide();
+            tokio_sleep(180).await;
+        }
+        let result = capture_screen_inner(&app, index);
+        if let Some(window) = &toolbar {
+            let _ = window.show();
+            raise(&app);
+        }
+        result
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = (app, index, hide_toolbar);
+        Err("Screen capture is available on macOS only".into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+async fn tokio_sleep(ms: u64) {
+    let _ = tauri::async_runtime::spawn_blocking(move || std::thread::sleep(std::time::Duration::from_millis(ms))).await;
+}
+
+#[cfg(target_os = "macos")]
+fn capture_screen_inner(app: &AppHandle, index: usize) -> Result<tauri::ipc::Response, String> {
     {
         let rect = state().rects.get(index).copied().ok_or("This screen is not available")?;
         let scale = app
@@ -666,11 +694,6 @@ pub fn mac_drawing_capture_screen(app: AppHandle, index: usize) -> Result<tauri:
             .map_or(1.0, |m| m.scale_factor().max(1.0));
         let png = crate::app::snip::capture_png_mac(rect.0, rect.1, rect.2.max(1) as u32, rect.3.max(1) as u32, scale, 2000 + index)?;
         Ok(tauri::ipc::Response::new(png))
-    }
-    #[cfg(not(target_os = "macos"))]
-    {
-        let _ = (app, index);
-        Err("Screen capture is available on macOS only".into())
     }
 }
 
@@ -792,7 +815,13 @@ pub fn set_zoom(app: &AppHandle, enable: Option<bool>) {
             return;
         }
         let index = toolbar_canvas(app).min(count - 1);
+        // The pointer cannot work through a snapshot: switch to the pen so the zoom can be drawn on.
+        if matches!(state().tool.as_str(), "pointer" | "") {
+            set_tool(app, "pen");
+            let _ = app.emit("drawing-tool-changed", json!({ "tool": "pen" }));
+        }
         state().zoom = Some(index);
+        spawn_zoom_pointer(app.clone(), index);
         apply_passthrough(app);
         let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": true }));
     } else {
@@ -802,4 +831,36 @@ pub fn set_zoom(app: &AppHandle, enable: Option<bool>) {
         let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": false }));
     }
     let _ = app.emit_to("drawing-toolbar", "drawing-zoom-changed", want);
+}
+
+/// While zoomed, reports the real mouse position to the canvas (it stops getting pointer events at the screen edge).
+fn spawn_zoom_pointer(app: AppHandle, index: usize) {
+    std::thread::spawn(move || {
+        let mut last = (f64::NAN, f64::NAN);
+        loop {
+            std::thread::sleep(std::time::Duration::from_millis(16));
+            let reported = {
+                let state = state();
+                if state.zoom != Some(index) {
+                    return;
+                }
+                let Some((rx, ry, _, _)) = state.rects.get(index).copied() else { return };
+                (rx, ry)
+            };
+            let Ok(cursor) = app.cursor_position() else { continue };
+            let scale = app
+                .available_monitors()
+                .unwrap_or_default()
+                .iter()
+                .find(|m| m.position().x == reported.0 && m.position().y == reported.1)
+                .map_or(1.0, |m| m.scale_factor());
+            let x = (cursor.x - f64::from(reported.0)) / scale;
+            let y = (cursor.y - f64::from(reported.1)) / scale;
+            if (x, y) == last {
+                continue;
+            }
+            last = (x, y);
+            let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoomPointer", "x": x, "y": y }));
+        }
+    });
 }

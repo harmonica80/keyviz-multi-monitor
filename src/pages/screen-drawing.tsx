@@ -63,6 +63,7 @@ type DrawingCommand =
   | { type: "loadJson"; hasImage: boolean; width: number; height: number; drawings: Drawing[] }
   | { type: "closeOpened" }
   | { type: "zoom"; enabled: boolean }
+  | { type: "zoomPointer"; x: number; y: number }
   | { type: "undo" }
   | { type: "redo" };
 type ToolChangedPayload = { tool: Tool };
@@ -658,6 +659,19 @@ const rotateDrawing = (drawing: Drawing, saved: Snapshot, center: Point, angle: 
   drawing.rot = (saved.rot ?? 0) + angle;
 };
 
+const turnPoint = (p: Point, c: Point, angle: number): Point => {
+  const cos = Math.cos(angle);
+  const sin = Math.sin(angle);
+  return { x: c.x + (p.x - c.x) * cos - (p.y - c.y) * sin, y: c.y + (p.x - c.x) * sin + (p.y - c.y) * cos };
+};
+
+/** A single turned object keeps its frame and handles turned with it. */
+type Oriented = { c: Point; rot: number; b: Bounds };
+const orientedOf = (list: Drawing[]): Oriented | null => {
+  if (list.length !== 1 || !list[0].rot) return null;
+  return { c: rotationCenter(list[0]), rot: list[0].rot as number, b: baseBounds(list[0]) };
+};
+
 /** The eight resize handles around a selection; (ax, ay) is the fixed opposite point. */
 const selectionHandles = (b: Bounds): Handle[] => {
   const mx = (b.x1 + b.x2) / 2;
@@ -814,7 +828,7 @@ export default function ScreenDrawing() {
   const dragRef = useRef<
     | { kind: "move"; last: Point; dx: number; dy: number }
     | { kind: "box"; start: Point; end: Point }
-    | { kind: "resize"; handle: Handle; before: Snapshot[]; scaleX: number; scaleY: number }
+    | { kind: "resize"; handle: Handle; before: Snapshot[]; scaleX: number; scaleY: number; oriented?: { c: Point; rot: number } }
     | { kind: "rotate"; center: Point; startAngle: number; before: Snapshot[]; angle: number }
     | null
   >(null);
@@ -954,6 +968,7 @@ export default function ScreenDrawing() {
     selectedRef.current.forEach((index) => {
       const drawing = drawingsRef.current[index];
       if (!drawing) return;
+      if (orientedOf([drawing]) && selectedRef.current.length === 1) return;
       const b = drawingBounds(drawing);
       context.strokeRect(b.x1, b.y1, b.x2 - b.x1, b.y2 - b.y1);
     });
@@ -971,7 +986,15 @@ export default function ScreenDrawing() {
       setNumberUi(nextUi);
     }
     if (chosen.length > 0) {
-      const u = unionBounds(chosen);
+      const oriented = orientedOf(chosen);
+      const u = oriented ? oriented.b : unionBounds(chosen);
+      context.save();
+      if (oriented) {
+        context.translate(oriented.c.x, oriented.c.y);
+        context.rotate(oriented.rot);
+        context.translate(-oriented.c.x, -oriented.c.y);
+        context.strokeRect(u.x1, u.y1, u.x2 - u.x1, u.y2 - u.y1);
+      }
       context.setLineDash([]);
       context.fillStyle = "#ffffff";
       const knob = rotateKnob(u);
@@ -987,6 +1010,7 @@ export default function ScreenDrawing() {
         context.fillRect(h.x - 4, h.y - 4, 8, 8);
         context.strokeRect(h.x - 4, h.y - 4, 8, 8);
       });
+      context.restore();
     }
     const drag = dragRef.current;
     if (drag && drag.kind === "box") {
@@ -1555,12 +1579,20 @@ export default function ScreenDrawing() {
         }
         redraw();
       }
+      if (command.type === "zoomPointer") {
+        const zoom = zoomRef.current;
+        if (zoom && toolRef.current !== "pointer") {
+          zoom.px = Math.min(Math.max(0, command.x), window.innerWidth);
+          zoom.py = Math.min(Math.max(0, command.y), window.innerHeight);
+        }
+        return;
+      }
       if (command.type === "zoom") {
         if (command.enabled) {
           finishTextEditor(true);
           void (async () => {
             try {
-              const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex });
+              const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex, hideToolbar: true });
               const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
               const mx = window.innerWidth / 2;
               const my = window.innerHeight / 2;
@@ -1888,18 +1920,20 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       const here = { x: event.clientX, y: event.clientY };
       const selectedList = selectedRef.current.map((index) => drawingsRef.current[index]).filter(Boolean);
       if (selectedList.length > 0) {
-        const u = unionBounds(selectedList);
+        const oriented = orientedOf(selectedList);
+        const u = oriented ? oriented.b : unionBounds(selectedList);
+        const local = oriented ? turnPoint(here, oriented.c, -oriented.rot) : here;
         const knob = rotateKnob(u);
-        if (Math.hypot(here.x - knob.x, here.y - knob.y) <= 10) {
+        if (Math.hypot(local.x - knob.x, local.y - knob.y) <= 10) {
           event.currentTarget.setPointerCapture(event.pointerId);
-          const center = { x: (u.x1 + u.x2) / 2, y: (u.y1 + u.y2) / 2 };
+          const center = oriented ? oriented.c : { x: (u.x1 + u.x2) / 2, y: (u.y1 + u.y2) / 2 };
           dragRef.current = { kind: "rotate", center, startAngle: Math.atan2(here.y - center.y, here.x - center.x), before: selectedList.map(takeSnapshot), angle: 0 };
           return;
         }
-        const handle = selectionHandles(u).find((h) => Math.abs(h.x - here.x) <= 7 && Math.abs(h.y - here.y) <= 7);
+        const handle = selectionHandles(u).find((h) => Math.abs(h.x - local.x) <= 7 && Math.abs(h.y - local.y) <= 7);
         if (handle) {
           event.currentTarget.setPointerCapture(event.pointerId);
-          dragRef.current = { kind: "resize", handle, before: selectedList.map(takeSnapshot), scaleX: 1, scaleY: 1 };
+          dragRef.current = { kind: "resize", handle, before: selectedList.map(takeSnapshot), scaleX: 1, scaleY: 1, oriented: oriented ? { c: oriented.c, rot: oriented.rot } : undefined };
           return;
         }
       }
@@ -2103,8 +2137,9 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
         const h = drag.handle;
         const tx = h.x - h.ax;
         const ty = h.y - h.ay;
-        let sx = h.sx && Math.abs(tx) > 1 ? (point.x - h.ax) / tx : 1;
-        let sy = h.sy && Math.abs(ty) > 1 ? (point.y - h.ay) / ty : 1;
+        const lp = drag.oriented ? turnPoint(point, drag.oriented.c, -drag.oriented.rot) : point;
+        let sx = h.sx && Math.abs(tx) > 1 ? (lp.x - h.ax) / tx : 1;
+        let sy = h.sy && Math.abs(ty) > 1 ? (lp.y - h.ay) / ty : 1;
         sx = Math.max(0.05, sx);
         sy = Math.max(0.05, sy);
         if (h.sx && h.sy) sx = sy = Math.max(sx, sy);
@@ -2114,7 +2149,19 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
         selectedRef.current.forEach((index, order) => {
           const drawing = drawingsRef.current[index];
           const saved = drag.before[order];
-          if (drawing && saved) scaleDrawing(drawing, saved, h.ax, h.ay, sx, sy, factor);
+          if (!drawing || !saved) return;
+          scaleDrawing(drawing, saved, h.ax, h.ay, sx, sy, factor);
+          if (drag.oriented) {
+            // Keep the fixed handle where it was on screen although the turning center moved.
+            const { c, rot } = drag.oriented;
+            const anchor = { x: h.ax, y: h.ay };
+            const want = turnPoint(anchor, c, rot);
+            const next = rotationCenter(drawing);
+            const got = turnPoint(anchor, next, rot);
+            const fx = want.x - got.x;
+            const fy = want.y - got.y;
+            forEachPoint(drawing, (p) => { p.x += fx; p.y += fy; });
+          }
         });
       } else if (drag.kind === "move") {
         const dx = point.x - drag.last.x;
