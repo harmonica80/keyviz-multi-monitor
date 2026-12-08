@@ -2102,7 +2102,7 @@ dependencies = [
 
 [[package]]
 name = "keyviz"
-version = "1.0.64"
+version = "1.0.65"
 dependencies = [
  "arboard",
  "base64 0.22.1",

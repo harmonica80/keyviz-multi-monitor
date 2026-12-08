@@ -45,6 +45,7 @@ on:
       - claude-fix-1.0.61
       - claude-fix-1.0.62
       - claude-fix-1.0.63
+      - claude-fix-1.0.65
       - claude-fix-1.0.29
       - claude-fix-1.0.30
       - claude-fix-1.0.31

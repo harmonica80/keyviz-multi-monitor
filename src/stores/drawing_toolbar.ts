@@ -103,6 +103,8 @@ interface DrawingToolbarState {
   hoverEdit: Partial<Record<DrawingTool, boolean>>;
   items: DrawingToolbarItem[];
   side: DrawingToolbarSide;
+  /** Screen edge the toolbar was last left on when horizontal (null: vertical); reopened the same way. */
+  lastEdge: "top" | "bottom" | null;
   numberStyle: NumberStyle;
   numberLabel: NumberLabel;
   setNumberLabel: (label: NumberLabel) => void;
@@ -136,6 +138,7 @@ interface DrawingToolbarActions {
   setItems: (items: DrawingToolbarItem[]) => void;
   setToolVisible: (id: ToolbarItemId, visible: boolean) => void;
   setSide: (side: DrawingToolbarSide) => void;
+  setLastEdge: (edge: "top" | "bottom" | null) => void;
   setNumberStyle: (style: NumberStyle) => void;
   setTextOutline: (outline: TextOutline) => void;
   resetToolbar: () => void;
@@ -228,6 +231,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
     setHoverEdit: (id, enabled) => set((state) => ({ hoverEdit: { ...state.hoverEdit, [id]: enabled } })),
     items: DEFAULT_DRAWING_TOOLBAR_ITEMS.map((item) => ({ ...item })),
     side: DEFAULT_DRAWING_TOOLBAR_SIDE,
+    lastEdge: null,
     numberStyle: "circle",
     numberLabel: "digits",
     setNumberLabel: (label) => set({ numberLabel: normalizeNumberLabel(label) }),
@@ -257,7 +261,8 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           ),
         ),
       })),
-    setSide: (side) => set({ side: normalizeDrawingToolbarSide(side) }),
+    setSide: (side) => set({ side: normalizeDrawingToolbarSide(side), lastEdge: null }),
+    setLastEdge: (lastEdge) => set({ lastEdge }),
     resetToolbar: () =>
       set({
         radialShortcut: [],
@@ -269,6 +274,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
         hoverEdit: {},
         items: DEFAULT_DRAWING_TOOLBAR_ITEMS.map((item) => ({ ...item })),
         side: DEFAULT_DRAWING_TOOLBAR_SIDE,
+        lastEdge: null,
       }),
   }),
   (config) =>
@@ -293,6 +299,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           iconSize: normalizeIconSize(state.iconSize),
           items: normalizeDrawingToolbarItems(state.items),
           side: normalizeDrawingToolbarSide(state.side),
+          lastEdge: state.lastEdge === "top" || state.lastEdge === "bottom" ? state.lastEdge : null,
           numberStyle: normalizeNumberStyle(state.numberStyle),
           numberLabel: normalizeNumberLabel(state.numberLabel),
           arrowStyle: normalizeArrowStyle(state.arrowStyle),
@@ -328,6 +335,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           hoverEdit: state.hoverEdit ?? {},
           items: normalizeDrawingToolbarItems(state.items),
           side: normalizeDrawingToolbarSide(state.side),
+          lastEdge: state.lastEdge === "top" || state.lastEdge === "bottom" ? state.lastEdge : null,
           numberStyle: normalizeNumberStyle(state.numberStyle),
           numberLabel: normalizeNumberLabel(state.numberLabel),
           arrowStyle: normalizeArrowStyle(state.arrowStyle),

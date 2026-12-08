@@ -1174,13 +1174,17 @@ export default function ScreenDrawing() {
   }, []);
 
   useEffect(() => {
-    if (isToolbar) void applySideLayout(side);
+    if (!isToolbar) return;
+    const { lastEdge } = useDrawingToolbar.getState();
+    void applySideLayout(side === "top" || side === "bottom" ? side : lastEdge ?? side);
   }, [isToolbar, side, applySideLayout]);
 
   useEffect(() => {
     if (!isToolbar) return;
     const unlisten = listen("drawing-toolbar-reset-orientation", () => {
-      void applySideLayout(useDrawingToolbar.getState().side);
+      const { side: chosen, lastEdge } = useDrawingToolbar.getState();
+      // Reopen the way it was closed (horizontal on the top/bottom edge) unless the side setting says otherwise.
+      void applySideLayout(chosen === "top" || chosen === "bottom" ? chosen : lastEdge ?? chosen);
     });
     return () => void unlisten.then((fn) => fn());
   }, [isToolbar, applySideLayout]);
@@ -1286,6 +1290,7 @@ export default function ScreenDrawing() {
       };
       setMoreOpen(false);
       setOrientation(target);
+      useDrawingToolbar.getState().setLastEdge(target === "horizontal" && (edge === "top" || edge === "bottom") ? edge : null);
     } catch (error) {
       console.error("Failed to decide the toolbar orientation:", error);
     }
