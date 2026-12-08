@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
 
-import { AboutPage, AppearanceSettings, DrawingToolbarSettings, GeneralSettings, KeycapSettings, MouseSettings } from "@/components/settings";
+import { AboutPage, AppearanceSettings, DrawingToolbarSettings, GeneralSettings, KeycapSettings, MacPermissionsPage, MouseSettings } from "@/components/settings";
 import { useDrawingToolbar } from "@/stores/drawing_toolbar";
 import { isDrawingToolItem } from "@/lib/drawing-tools";
 import { useKeyEvent } from "@/stores/key_event";
@@ -14,7 +14,7 @@ import { listen } from "@tauri-apps/api/event";
 import { ScrollArea } from "@/components/ui/scroll-area";
 import { Separator } from "@/components/ui/separator";
 import { SidebarItem } from "@/components/ui/sidebar-item";
-import { ComputerIcon, InformationSquareIcon, KeyboardIcon, Mouse09Icon, PaintBoardIcon, Settings03Icon } from "@hugeicons/core-free-icons";
+import { ComputerIcon, InformationSquareIcon, LockPasswordIcon, KeyboardIcon, Mouse09Icon, PaintBoardIcon, Settings03Icon } from "@hugeicons/core-free-icons";
 
 const sideBar = [
     { id: "General", icon: Settings03Icon },
@@ -23,6 +23,8 @@ const sideBar = [
     { id: "Drawing Toolbar", icon: PaintBoardIcon },
     { id: "Mouse", icon: Mouse09Icon },
 ]
+const isMac = typeof navigator !== "undefined" && /Mac/i.test(navigator.userAgent);
+const visibleSideBar = isMac ? [...sideBar, { id: "Mac Permissions", icon: LockPasswordIcon }] : sideBar;
 
 // The Rust backend keeps its own copy of the shortcut / cursor / toolbar
 // settings so the global input hook can act on them. It bootstraps by parsing
@@ -166,7 +168,7 @@ const Settings = () => {
                     </div>
                 </div>
                 {
-                    sideBar.map((item) => (
+                    visibleSideBar.map((item) => (
                         <a key={item.id} onClick={() => setActiveTab(item.id)} className="cursor-pointer">
                             <SidebarItem item={{ title: t(item.id), icon: item.icon }} isActive={activeTab === item.id} />
                         </a>
@@ -187,6 +189,7 @@ const Settings = () => {
                 {activeTab === "Keycap" && <KeycapSettings />}
                 {activeTab === "Drawing Toolbar" && <DrawingToolbarSettings />}
                 {activeTab === "Mouse" && <MouseSettings />}
+                {activeTab === "Mac Permissions" && <MacPermissionsPage />}
                 {activeTab === "About" && <AboutPage />}
             </ScrollArea>
         </div>

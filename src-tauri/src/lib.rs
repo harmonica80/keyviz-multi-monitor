@@ -693,6 +693,31 @@ fn show_drawing_toolbar_label(is_chinese: bool) -> &'static str {
     }
 }
 
+/// Opens a pane of macOS System Settings (Privacy & Security); only a fixed list of panes is allowed.
+#[tauri::command]
+fn open_mac_privacy(pane: String) -> Result<(), String> {
+    let anchor = match pane.as_str() {
+        "ScreenCapture" => "?Privacy_ScreenCapture",
+        "ListenEvent" => "?Privacy_ListenEvent",
+        "Accessibility" => "?Privacy_Accessibility",
+        "General" => "?General",
+        _ => return Err("Unknown settings pane".into()),
+    };
+    #[cfg(target_os = "macos")]
+    {
+        std::process::Command::new("open")
+            .arg(format!("x-apple.systempreferences:com.apple.preference.security{anchor}"))
+            .spawn()
+            .map(|_| ())
+            .map_err(|error| error.to_string())
+    }
+    #[cfg(not(target_os = "macos"))]
+    {
+        let _ = anchor;
+        Err("Only available on macOS".into())
+    }
+}
+
 #[tauri::command]
 fn open_settings_window(app: AppHandle) -> Result<(), String> {
     let app_handle = app.clone();
@@ -1402,6 +1427,7 @@ pub fn run() {
             }
         })
         .invoke_handler(tauri::generate_handler![
+            open_mac_privacy,
             log,
             app::confirm::confirm_dialog,
             app::confirm::confirm_dialog_info,

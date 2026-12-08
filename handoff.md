@@ -319,6 +319,7 @@
 - 第三階段：圓形選單、折線箭頭、尺、量角器、馬賽克、存 PNG。
 - 第四階段：選取物件（點選／框選／拖曳移動／八個控制點縮放／上方旋轉鈕（Shift 每 15°；點狀工具直接轉點，其餘存 rot）／滾輪縮放／編號 +- 按鈕／Delete 刪除所選、改色套用到所選；畫布端以動作式歷史〔add/delete/move/recolor〕支援復原重做，每個動作仍呼叫 `mac_drawing_push` 保持全域堆疊一致）、Alt 單按切換「物件編輯」（`hoverEditRef`，任何繪圖工具下點到物件即選取移動）、存成 JSON（`export_json`：畫布回傳 `collect` 結果→乾淨螢幕截圖〔暫時隱藏工具列與畫布〕＋ `canvasDrawings`；沿用 `keyviz-drawing` 外層格式，Windows 版讀取時只會看到圖片）、開啟 JSON（`open_json`：還原背景圖與物件，之後存檔覆寫原檔並關閉；釘選用的區域 JSON 仍開成便利貼）、螢幕放大鏡（`set_zoom`：畫布顯示快照放大，滾輪調倍率，Esc 離開）。選取狀態由 `mac_drawing_selection` 回報，`delete_selection_or_clear` 依此決定刪選取或清除。
 - 第五階段：按鍵顯示與游標醒目圈（`mac_overlays.rs`）。Windows 用原生視窗繪製，Mac 原本是空殼；現在各用一個透明、可點穿、層級 1000 的 webview（`index.html?mode=keys` / `mode=cursor`，label `key-overlay-web` / `cursor-overlay-web`，頁面在 `src/pages/mac-overlays.tsx`）。`NativeKeyOverlay::update/hide` 與 `NativeCursorOverlay::update` 的非 Windows 版本轉呼叫 `mac_overlays`；按鍵需要「輸入監控／輔助使用」權限。右鍵圓形選單改成 Windows 版配置（`radial-menu.tsx`）；放大模式可用繪圖工具（視窗固定、游標靠邊時平移），滾輪可縮回 1 倍。
+- 設定視窗「Mac 權限」分頁（僅 Mac 顯示，`mac-permissions.tsx`）：列出螢幕錄製／輸入監控／輔助使用／隱私權與安全性各需要的功能，按鈕呼叫 `open_mac_privacy` 以 `open x-apple.systempreferences:com.apple.preference.security?Privacy_*` 開啟對應頁面（只允許固定四種 pane）。
 
 ## 待辦（Mac 版全部完成、一起發佈正式版時處理）
 - Windows 版的「雙向箭頭」與「折線箭頭」：粗線的圓頭會從箭頭尖端凸出，箭頭看起來不夠尖（Mac 版已改成線段停在箭頭底部、箭頭加大，Windows 版需做同樣的修正）。
