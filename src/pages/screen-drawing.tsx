@@ -1491,12 +1491,12 @@ export default function ScreenDrawing() {
                 if (!zoom || toolRef.current === "pointer") return;
                 const w = window.innerWidth;
                 const h = window.innerHeight;
-                const edge = 40;
+                const edge = 90;
                 const fx = zoom.px < edge ? -(edge - zoom.px) / edge : zoom.px > w - edge ? (zoom.px - (w - edge)) / edge : 0;
                 const fy = zoom.py < edge ? -(edge - zoom.py) / edge : zoom.py > h - edge ? (zoom.py - (h - edge)) / edge : 0;
                 if (fx === 0 && fy === 0) return;
-                const nx = Math.min(Math.max(0, zoom.ox + (fx * 14) / zoom.level), w - w / zoom.level);
-                const ny = Math.min(Math.max(0, zoom.oy + (fy * 14) / zoom.level), h - h / zoom.level);
+                const nx = Math.min(Math.max(0, zoom.ox + (fx * 22) / zoom.level), w - w / zoom.level);
+                const ny = Math.min(Math.max(0, zoom.oy + (fy * 22) / zoom.level), h - h / zoom.level);
                 if (nx === zoom.ox && ny === zoom.oy) return;
                 zoom.ox = nx;
                 zoom.oy = ny;
@@ -2116,6 +2116,13 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
           onWheel={onWheel}
           onContextMenu={onContextMenu}
           onPointerMove={onPointerMove}
+          onPointerLeave={(event) => {
+            // The pointer left through the screen edge (menu bar / Dock side): keep panning that way.
+            const zoom = zoomRef.current;
+            if (!zoom) return;
+            zoom.px = Math.min(Math.max(event.clientX, 0), window.innerWidth);
+            zoom.py = Math.min(Math.max(event.clientY, 0), window.innerHeight);
+          }}
           onPointerUp={finishDrawing}
           onPointerCancel={finishDrawing}
         />
