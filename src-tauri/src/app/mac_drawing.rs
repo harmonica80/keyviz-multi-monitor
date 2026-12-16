@@ -38,6 +38,8 @@ struct State {
     loaded_image: Option<Vec<u8>>,
     /// Canvas that shows the screen magnifier.
     zoom: Option<usize>,
+    /// Local magnifier shape: 0 whole screen, 1 circle, 2 rounded rectangle.
+    zoom_lens: u8,
 }
 
 static STATE: Mutex<State> = Mutex::new(State {
@@ -64,6 +66,7 @@ static STATE: Mutex<State> = Mutex::new(State {
     opened: None,
     loaded_image: None,
     zoom: None,
+    zoom_lens: 0,
 });
 
 static COLLECTED: Mutex<Vec<Option<String>>> = Mutex::new(Vec::new());
@@ -77,7 +80,7 @@ fn label(index: usize) -> String {
 }
 
 fn passes_clicks(state: &State) -> bool {
-    if state.zoom.is_some() {
+    if state.zoom.is_some() && state.zoom_lens == 0 {
         return false;
     }
     state.forced_passthrough || matches!(state.tool.as_str(), "pointer" | "")
@@ -230,7 +233,7 @@ pub fn set_tool(app: &AppHandle, tool: &str) {
     apply_passthrough(app);
     emit_command(app, count, json!({ "type": "tool", "value": tool }));
     // The magnifier works on a snapshot, so going back to the mouse pointer leaves it.
-    if tool == "pointer" && state().zoom.is_some() {
+    if tool == "pointer" && state().zoom.is_some() && state().zoom_lens == 0 {
         set_zoom(app, Some(false));
     }
 }
@@ -808,6 +811,11 @@ pub fn zoom_active() -> bool {
     state().zoom.is_some()
 }
 
+/// Settings: magnifier shape (0 whole screen, 1 circle lens, 2 rounded-rectangle lens).
+pub fn set_zoom_lens(shape: u8) {
+    state().zoom_lens = shape.min(2);
+}
+
 /// Screen magnifier on the toolbar's screen: `None` toggles.
 pub fn set_zoom(app: &AppHandle, enable: Option<bool>) {
     let current = state().zoom;
@@ -821,20 +829,23 @@ pub fn set_zoom(app: &AppHandle, enable: Option<bool>) {
             return;
         }
         let index = toolbar_canvas(app).min(count - 1);
-        // The pointer cannot work through a snapshot: switch to the pen so the zoom can be drawn on.
-        if matches!(state().tool.as_str(), "pointer" | "") {
+        let lens = state().zoom_lens;
+        // The pointer cannot work through a full-screen snapshot: switch to the pen so the zoom can be drawn on.
+        if lens == 0 && matches!(state().tool.as_str(), "pointer" | "") {
             set_tool(app, "pen");
             let _ = app.emit("drawing-tool-changed", json!({ "tool": "pen" }));
         }
         state().zoom = Some(index);
         spawn_zoom_pointer(app.clone(), index);
         apply_passthrough(app);
-        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": true }));
+        let shape = match lens { 1 => json!("circle"), 2 => json!("rounded"), _ => Value::Null };
+        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": true, "lens": shape }));
     } else {
         let index = current.unwrap_or(0);
         state().zoom = None;
         apply_passthrough(app);
-        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": false }));
+        let shape = match state().zoom_lens { 1 => json!("circle"), 2 => json!("rounded"), _ => Value::Null };
+        let _ = app.emit_to(label(index), "drawing-command", json!({ "type": "zoom", "enabled": false, "lens": shape }));
     }
     let _ = app.emit_to("drawing-toolbar", "drawing-zoom-changed", want);
 }

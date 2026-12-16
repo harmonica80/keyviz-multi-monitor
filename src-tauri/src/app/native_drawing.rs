@@ -2738,7 +2738,8 @@ mod platform {
         let screen_point = lparam_point(lparam);
         let point = Point { x: screen_point.x - state.bounds.left, y: screen_point.y - state.bounds.top };
         update_hover_selection(state, point);
-        if hover_edit_mode(state) && state.active.is_none() && state.selection.is_none() && state.edit.is_none() {
+        // The select (box) tool resizes with the wheel too, without the object edit mode.
+        if (hover_edit_mode(state) || matches!(state.tool, NativeTool::Select)) && state.active.is_none() && state.selection.is_none() && state.edit.is_none() {
             if let Some(frame) = selection_frame(state) {
                 let merge = state.last_wheel.as_ref().map(|(time, selected)|
                     time.elapsed() < Duration::from_millis(350) && *selected == state.selected).unwrap_or(false);
@@ -6712,7 +6713,9 @@ mod platform_stub {
 
     pub fn set_zoom_edge_pan(_edge: bool) {}
 
-    pub fn set_zoom_lens(_shape: u8) {}
+    pub fn set_zoom_lens(shape: u8) {
+        crate::app::mac_drawing::set_zoom_lens(shape);
+    }
 
     /// Today's date as `YYYYMMDD` (file names); the system `date` knows the local time zone.
     pub fn snip_date() -> String {

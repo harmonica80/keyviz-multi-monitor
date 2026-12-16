@@ -333,3 +333,8 @@
 - 序列號工具游標改為純十字（`create_tool_cursor` Number → None）。
 - 尚未實機測試。
 - JSON 互通：新增 `src-tauri/src/app/json_convert.rs`（`mac_to_shared` / `shared_to_mac`，有單元測試）。Mac 匯出同時寫 `drawings`（共用）與 `canvasDrawings`（Mac 無損）；Mac 開檔優先 canvasDrawings，否則由 `drawings` 轉換；Windows 開檔若 `drawings` 為空則由 `canvasDrawings` 轉換。擴充版 v0.3.4 已自行支援兩種寫法。Mac arrow `style.arrow` 2 = 尾端圓點（Windows 的 arrow-dot）。
+
+### v1.0.66 追加
+- `drawing_lens.rs`：`exclude_ring_from_capture` 在 lens 存活期間對 `KeyvizNativeCursorOverlay` 視窗設 WDA_EXCLUDEFROMCAPTURE，destroy 時還原。
+- Mac lens：`mac_drawing.rs` 的 `zoom_lens`（0/1/2）；前端 `lensRef` + `drawLens`（screen-drawing.tsx），`zoom` 指令帶 `lens: "circle"|"rounded"`，指標座標來自 `zoomPointer`。lens 模式不切換工具、pointer 工具仍可穿透。
+- Windows `on_mouse_wheel`：`NativeTool::Select` 也可用滾輪縮放選取物件。

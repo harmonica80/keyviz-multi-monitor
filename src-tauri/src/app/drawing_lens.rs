@@ -28,6 +28,17 @@ unsafe extern "system" fn lens_window_proc(hwnd: HWND, message: u32, wparam: WPA
     DefWindowProcW(hwnd, message, wparam, lparam)
 }
 
+/// The pointer highlight ring is a window of its own; keep it out of the magnified picture
+/// while a lens is up (and back in recordings afterwards).
+unsafe fn exclude_ring_from_capture(exclude: bool) {
+    use windows::Win32::UI::WindowsAndMessaging::{FindWindowW, SetWindowDisplayAffinity, WINDOW_DISPLAY_AFFINITY};
+    let class_name = wide("KeyvizNativeCursorOverlay");
+    let ring = FindWindowW(PCWSTR(class_name.as_ptr()), PCWSTR::null());
+    if ring.0 != 0 {
+        let _ = SetWindowDisplayAffinity(ring, WINDOW_DISPLAY_AFFINITY(if exclude { 0x11 } else { 0 }));
+    }
+}
+
 /// Lens size in pixels for the monitor it is shown on.
 fn lens_size(shape: u8, monitor: &RECT) -> (i32, i32) {
     let height = (((monitor.bottom - monitor.top) as f64) * 0.26).clamp(200.0, 420.0) as i32;
@@ -75,6 +86,7 @@ unsafe fn create_lens_window(shape: u8, monitor: &RECT) -> Option<LensWindow> {
 }
 
 unsafe fn destroy_lens_window(lens: LensWindow) {
+    exclude_ring_from_capture(false);
     DestroyWindow(lens.hwnd);
 }
 
@@ -104,6 +116,7 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
         return;
     }
     lens.last = Some(key);
+    exclude_ring_from_capture(true);
 
     let (w, h) = lens.size;
     let level = zoom.level.max(1.0);

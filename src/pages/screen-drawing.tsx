@@ -62,7 +62,7 @@ type DrawingCommand =
   | { type: "collect" }
   | { type: "loadJson"; hasImage: boolean; width: number; height: number; drawings: Drawing[] }
   | { type: "closeOpened" }
-  | { type: "zoom"; enabled: boolean }
+  | { type: "zoom"; enabled: boolean; lens?: "circle" | "rounded" }
   | { type: "zoomPointer"; x: number; y: number }
   | { type: "undo" }
   | { type: "redo" };
@@ -163,6 +163,74 @@ const drawMosaic = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) =>
   context.clip();
   context.imageSmoothingEnabled = false;
   context.drawImage(tiny, 0, 0, columns, rows, x, y, columns * block, rows * block);
+};
+
+type LensState = { bitmap: ImageBitmap; level: number; shape: "circle" | "rounded"; px: number; py: number };
+
+/** Local magnifier: a circle / rounded rectangle beside the pointer showing the screen snapshot (and the drawings) enlarged. */
+const drawLens = (context: CanvasRenderingContext2D, lens: LensState, drawings: Drawing[]) => {
+  const screenW = window.innerWidth;
+  const screenH = window.innerHeight;
+  const height = Math.min(420, Math.max(200, screenH * 0.26));
+  const lensW = lens.shape === "circle" ? height * 1.1 : height * 1.5;
+  const lensH = lens.shape === "circle" ? height * 1.1 : height;
+  const gap = 30;
+  let x = lens.px + gap;
+  let y = lens.py - lensH - gap;
+  if (x + lensW > screenW) x = lens.px - lensW - gap;
+  if (y < 0) y = lens.py + gap;
+  x = Math.min(Math.max(0, x), Math.max(0, screenW - lensW));
+  y = Math.min(Math.max(0, y), Math.max(0, screenH - lensH));
+  const outline = () => {
+    context.beginPath();
+    if (lens.shape === "circle") context.arc(x + lensW / 2, y + lensH / 2, lensW / 2, 0, Math.PI * 2);
+    else context.roundRect(x, y, lensW, lensH, Math.max(18, lensH * 0.12));
+  };
+  context.save();
+  context.shadowColor = "rgba(0,0,0,0.35)";
+  context.shadowBlur = 18;
+  context.fillStyle = "#ffffff";
+  outline();
+  context.fill();
+  context.restore();
+  context.save();
+  outline();
+  context.clip();
+  context.translate(x + lensW / 2, y + lensH / 2);
+  context.scale(lens.level, lens.level);
+  context.translate(-lens.px, -lens.py);
+  context.drawImage(lens.bitmap, 0, 0, screenW, screenH);
+  drawings.forEach((drawing) => renderDrawing(context, drawing));
+  context.restore();
+  context.save();
+  outline();
+  context.lineWidth = 3;
+  context.strokeStyle = "#1b2233";
+  context.stroke();
+  context.strokeStyle = "#e0253c";
+  context.lineWidth = 2;
+  const cx = x + lensW / 2;
+  const cy = y + lensH / 2;
+  context.beginPath();
+  context.moveTo(cx - 11, cy);
+  context.lineTo(cx + 11, cy);
+  context.moveTo(cx, cy - 11);
+  context.lineTo(cx, cy + 11);
+  context.stroke();
+  const label = `${Number.isInteger(lens.level) ? lens.level : lens.level.toFixed(2).replace(/0$/, "")}×`;
+  context.font = "700 16px system-ui, sans-serif";
+  const badgeW = context.measureText(label).width + 22;
+  const badgeH = 26;
+  const bx = cx - badgeW / 2;
+  const by = y + lensH - badgeH - (lens.shape === "circle" ? lensH / 9 : 14);
+  context.fillStyle = "#1b2233";
+  context.beginPath();
+  context.roundRect(bx, by, badgeW, badgeH, badgeH / 2);
+  context.fill();
+  context.fillStyle = "#ffffff";
+  context.textBaseline = "middle";
+  context.fillText(label, bx + 11, by + badgeH / 2 + 1);
+  context.restore();
 };
 
 const MM = 96 / 25.4;
@@ -866,6 +934,7 @@ export default function ScreenDrawing() {
   const zoomRef = useRef<{ bitmap: ImageBitmap; level: number; ox: number; oy: number; px: number; py: number; base: number } | null>(null);
   const zoomLayerRef = useRef<HTMLCanvasElement | null>(null);
   const zoomTimerRef = useRef(0);
+  const lensRef = useRef<LensState | null>(null);
   const toolRef = useRef<Tool>("pen");
   const applyMoveRef = useRef<(point: Point) => void>(() => undefined);
   const backgroundRef = useRef<ImageBitmap | null>(null);
@@ -1046,6 +1115,12 @@ export default function ScreenDrawing() {
       const h = Math.abs(drag.end.y - drag.start.y);
       context.fillRect(x, y, w, h);
       context.strokeRect(x, y, w, h);
+    }
+    const lens = lensRef.current;
+    if (lens) {
+      const shown = drawingsRef.current.slice();
+      if (activeRef.current && !shown.includes(activeRef.current as Drawing)) shown.push(activeRef.current as Drawing);
+      drawLens(context, lens, shown);
     }
     context.restore();
   }, []);
@@ -1610,10 +1685,37 @@ export default function ScreenDrawing() {
         redraw();
       }
       if (command.type === "zoomPointer") {
+        const lens = lensRef.current;
+        if (lens) {
+          lens.px = Math.min(Math.max(0, command.x), window.innerWidth);
+          lens.py = Math.min(Math.max(0, command.y), window.innerHeight);
+          redraw();
+          return;
+        }
         const zoom = zoomRef.current;
         if (zoom && toolRef.current !== "pointer") {
           zoom.px = Math.min(Math.max(0, command.x), window.innerWidth);
           zoom.py = Math.min(Math.max(0, command.y), window.innerHeight);
+        }
+        return;
+      }
+      if (command.type === "zoom" && command.lens) {
+        if (command.enabled) {
+          const shape = command.lens;
+          void (async () => {
+            try {
+              const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex, hideToolbar: true });
+              const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+              lensRef.current = { bitmap, level: 2.5, shape, px: window.innerWidth / 2, py: window.innerHeight / 2 };
+              redraw();
+            } catch (error) {
+              console.error(error);
+              void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
+            }
+          })();
+        } else {
+          lensRef.current = null;
+          redraw();
         }
         return;
       }
@@ -1735,7 +1837,7 @@ export default function ScreenDrawing() {
         event.preventDefault();
         void invoke("mac_drawing_delete").catch(console.error);
       }
-      if (event.code === "Escape" && zoomRef.current) {
+      if (event.code === "Escape" && (zoomRef.current || lensRef.current)) {
         void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
       }
       if (event.code === "Escape") {
@@ -2108,6 +2210,12 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
 
   /** Mouse wheel on the canvas changes the line width (like the Windows overlay). */
   const onWheel = (event: React.WheelEvent<HTMLCanvasElement>) => {
+    const lens = lensRef.current;
+    if (lens) {
+      lens.level = Math.min(10, Math.max(1, lens.level + (event.deltaY < 0 ? 0.25 : -0.25)));
+      redraw();
+      return;
+    }
     const zoom = zoomRef.current;
     if (zoom) {
       // 1x is the screen as it is; the point under the cursor stays under the cursor.
@@ -2134,6 +2242,11 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
 
   const onPointerMove = (event: PointerEvent<HTMLCanvasElement>) => {
     let point = { x: event.clientX, y: event.clientY };
+    if (lensRef.current) {
+      lensRef.current.px = point.x;
+      lensRef.current.py = point.y;
+      redraw();
+    }
     const zoom = zoomRef.current;
     if (zoom) {
       zoom.px = point.x;
