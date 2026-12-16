@@ -3,6 +3,7 @@ pub mod confirm;
 pub mod diagnostics;
 pub mod event;
 pub mod export_io;
+pub mod json_convert;
 pub mod mac_drawing;
 pub mod mac_overlays;
 pub mod native_cursor;

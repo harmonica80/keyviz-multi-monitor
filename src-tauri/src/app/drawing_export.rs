@@ -488,7 +488,13 @@ unsafe fn import_json(state: &mut OverlayState, path: &str) -> Result<String, St
         }
         None => None,
     };
-    let values = document["drawings"].as_array().cloned().unwrap_or_default();
+    let mut values = document["drawings"].as_array().cloned().unwrap_or_default();
+    if values.is_empty() {
+        // Saved by an older Mac version: only the Mac object list exists.
+        if let Some(mac) = document["canvasDrawings"].as_array() {
+            values = crate::app::json_convert::mac_to_shared(mac);
+        }
+    }
     // Stored coordinates are monitor-local; convert to union coordinates.
     let mut loaded = drawings_from_json(&values, rect.left - state.bounds.left, rect.top - state.bounds.top, sx, sy);
     if loaded.is_empty() && background.is_none() {

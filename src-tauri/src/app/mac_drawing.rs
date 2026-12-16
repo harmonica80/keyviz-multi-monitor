@@ -418,7 +418,12 @@ pub fn open_json(app: &AppHandle, path: &str) -> Result<String, String> {
         Some(data) => Some(export_io::base64_to_bytes(data)?),
         None => None,
     };
-    let drawings = document["canvasDrawings"].as_array().cloned().unwrap_or_default();
+    // Files saved by Windows or the browser extension only carry the shared `drawings` list.
+    let mut drawings = document["canvasDrawings"].as_array().cloned().unwrap_or_default();
+    if drawings.is_empty() {
+        let shared = document["drawings"].as_array().cloned().unwrap_or_default();
+        drawings = crate::app::json_convert::shared_to_mac(&shared, 1.0, 1.0);
+    }
     if image.is_none() && drawings.is_empty() {
         return Err("The file contains no drawings or image".into());
     }
@@ -760,8 +765,9 @@ fn export_json(app: &AppHandle, dir: Option<String>, all: bool) -> Result<crate:
             "version": export_io::JSON_VERSION,
             "monitor": { "width": collected[slot]["width"], "height": collected[slot]["height"] },
             "image": { "format": "png", "data": picture },
-            // The Windows version keeps its own object list here; Mac drawings live in `canvasDrawings`.
-            "drawings": [],
+            // `drawings` is the list Windows and the browser extension read; `canvasDrawings` is the
+            // lossless Mac copy that Mac prefers when reopening.
+            "drawings": crate::app::json_convert::mac_to_shared(collected[slot]["drawings"].as_array().map(Vec::as_slice).unwrap_or(&[])),
             "canvasDrawings": collected[slot]["drawings"],
         });
         let bytes = serde_json::to_vec_pretty(&document).map_err(|e| e.to_string())?;

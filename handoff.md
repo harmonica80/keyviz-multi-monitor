@@ -332,3 +332,4 @@
 - 局部放大（Windows）：`drawing_lens.rs`（以 BitBlt+StretchBlt 取游標周圍畫面，點陣遮罩成圓形／圓角矩形，UpdateLayeredWindow 顯示；視窗設 WDA_EXCLUDEFROMCAPTURE 避免拍到自己）。設定 `zoomShape`（full/circle/rounded）→ `set_zoom_lens_shape`；`ZoomSession.lens` 為 Some 時沿用 live 流程（不擋輸入、Ctrl+滾輪／滾輪調倍率）。Mac 尚無局部放大。
 - 序列號工具游標改為純十字（`create_tool_cursor` Number → None）。
 - 尚未實機測試。
+- JSON 互通：新增 `src-tauri/src/app/json_convert.rs`（`mac_to_shared` / `shared_to_mac`，有單元測試）。Mac 匯出同時寫 `drawings`（共用）與 `canvasDrawings`（Mac 無損）；Mac 開檔優先 canvasDrawings，否則由 `drawings` 轉換；Windows 開檔若 `drawings` 為空則由 `canvasDrawings` 轉換。擴充版 v0.3.4 已自行支援兩種寫法。Mac arrow `style.arrow` 2 = 尾端圓點（Windows 的 arrow-dot）。
