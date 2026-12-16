@@ -327,3 +327,8 @@
 
 ## v1.0.65
 - 見 `release-notes-v1.0.65.md`。分支 `claude-fix-1.0.65`（Windows／Mac 共同建置）。工具列方向記憶：`drawing_toolbar.ts` 新增持久化 `lastEdge`（top/bottom/null），`handleToolbarDrag` 記錄，`screen-drawing.tsx` 開啟時（mount 與 `drawing-toolbar-reset-orientation`）優先套用；設定「開啟位置」`setSide` 會清除。已發佈為正式版 v1.0.65（main fast-forward，Windows 與 Mac 皆以 workflow_dispatch release_tag=v1.0.65 發行）。
+
+## v1.0.66（開發中，分支 claude-fix-1.0.66）
+- 局部放大（Windows）：`drawing_lens.rs`（以 BitBlt+StretchBlt 取游標周圍畫面，點陣遮罩成圓形／圓角矩形，UpdateLayeredWindow 顯示；視窗設 WDA_EXCLUDEFROMCAPTURE 避免拍到自己）。設定 `zoomShape`（full/circle/rounded）→ `set_zoom_lens_shape`；`ZoomSession.lens` 為 Some 時沿用 live 流程（不擋輸入、Ctrl+滾輪／滾輪調倍率）。Mac 尚無局部放大。
+- 序列號工具游標改為純十字（`create_tool_cursor` Number → None）。
+- 尚未實機測試。

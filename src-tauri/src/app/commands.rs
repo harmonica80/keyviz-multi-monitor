@@ -286,6 +286,12 @@ pub fn set_zoom_pan_mode(edge: bool) {
     crate::app::native_drawing::set_zoom_edge_pan(edge);
 }
 
+/// Settings: magnifier shape, 0 whole screen, 1 circle lens, 2 rounded-rectangle lens.
+#[tauri::command]
+pub fn set_zoom_lens_shape(shape: u8) {
+    crate::app::native_drawing::set_zoom_lens(shape);
+}
+
 /// Toolbar magnifier button: `enabled` None toggles the screen zoom.
 #[tauri::command]
 pub fn drawing_set_zoom(app: tauri::AppHandle, enabled: Option<bool>) -> Result<(), String> {

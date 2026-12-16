@@ -64,6 +64,8 @@ struct ZoomSession {
     target: (f64, f64),
     /// Live mode: last transform sent to the magnifier (level, x offset, y offset).
     applied: Option<(f64, i32, i32)>,
+    /// Local magnifier: a lens window next to the pointer instead of scaling the whole screen.
+    lens: Option<LensWindow>,
 }
 
 /// Frozen snapshots own the mouse and cannot be drawn on. A live zoom never blocks input.
@@ -91,6 +93,9 @@ fn live_follow_offset(zoom: &ZoomSession) -> (f64, f64) {
 /// Pushes the live transform for the current level / offset; false when the API refused it.
 unsafe fn apply_live_zoom(zoom: &mut ZoomSession) -> bool {
     use windows::Win32::UI::Magnification::MagSetFullscreenTransform;
+    if zoom.lens.is_some() {
+        return true;
+    }
     let (x, y) = (zoom.offset.0.round() as i32, zoom.offset.1.round() as i32);
     if zoom.applied == Some((zoom.level, x, y)) {
         return true;
@@ -138,6 +143,10 @@ unsafe fn live_zoom_level(zoom: &mut ZoomSession, steps: i32) {
     if (level - zoom.level).abs() < f64::EPSILON {
         return;
     }
+    if zoom.lens.is_some() {
+        zoom.level = level;
+        return;
+    }
     let (cx, cy) = (f64::from(zoom.cursor.x), f64::from(zoom.cursor.y));
     let rect = zoom.rect;
     let x = clamp_offset(rezoom_offset(cx, zoom.offset.0, zoom.level, level), f64::from(rect.left), f64::from(rect.right), level);
@@ -168,6 +177,15 @@ unsafe fn zoom_tick(state: &mut OverlayState) {
         return;
     };
     zoom.cursor = cursor;
+    if zoom.lens.is_some() {
+        if !point_in(&zoom.rect, cursor) {
+            if let Some(rect) = monitors.iter().find(|rect| point_in(rect, cursor)) {
+                zoom.rect = *rect;
+            }
+        }
+        render_lens(zoom);
+        return;
+    }
     if !point_in(&zoom.rect, cursor) {
         // The pointer moved onto another monitor: view that one, starting around the pointer.
         if let Some(rect) = monitors.iter().find(|rect| point_in(rect, cursor)) {
@@ -281,9 +299,24 @@ unsafe fn enter_zoom(state: &mut OverlayState, close_on_exit: bool) -> Result<()
         offset: (0.0, 0.0),
         target: (0.0, 0.0),
         applied: None,
+        lens: None,
     };
     // An opened JSON shows a frozen picture anyway; magnify that snapshot instead.
     let use_live = state.background.is_none();
+    let lens_shape = ZOOM_LENS_SHAPE.load(Ordering::Relaxed);
+    if use_live && lens_shape != 0 {
+        if let Some(lens) = create_lens_window(lens_shape, &rect) {
+            session.lens = Some(lens);
+            LIVE_ZOOM.store(true, Ordering::Relaxed);
+            start_wheel_hook();
+            ZOOM_WHEEL_PENDING.store(0, Ordering::Relaxed);
+            state.zoom = Some(session);
+            ZOOM_ACTIVE.store(true, Ordering::Relaxed);
+            finish_zoom_entry(state, "lens");
+            return Ok(());
+        }
+        // The lens cannot be shown here: fall back to the whole-screen magnifier below.
+    }
     if use_live && start_live_magnifier(&mut session) {
         state.zoom = Some(session);
         ZOOM_ACTIVE.store(true, Ordering::Relaxed);
@@ -336,7 +369,10 @@ unsafe fn exit_zoom(state: &mut OverlayState, allow_close: bool) {
         return;
     };
     ZOOM_ACTIVE.store(false, Ordering::Relaxed);
-    if zoom.live {
+    if let Some(lens) = zoom.lens {
+        LIVE_ZOOM.store(false, Ordering::Relaxed);
+        destroy_lens_window(lens);
+    } else if zoom.live {
         stop_live_magnifier();
     } else {
         state.click_through = zoom.saved_click_through;
@@ -362,7 +398,10 @@ unsafe fn exit_zoom(state: &mut OverlayState, allow_close: bool) {
 unsafe fn discard_zoom(state: &mut OverlayState) {
     if let Some(zoom) = state.zoom.take() {
         ZOOM_ACTIVE.store(false, Ordering::Relaxed);
-        if zoom.live {
+        if let Some(lens) = zoom.lens {
+            LIVE_ZOOM.store(false, Ordering::Relaxed);
+            destroy_lens_window(lens);
+        } else if zoom.live {
             stop_live_magnifier();
         }
         let _ = state.app.emit("drawing-zoom-changed", false);

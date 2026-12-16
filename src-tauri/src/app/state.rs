@@ -132,6 +132,11 @@ impl AppState {
                         crate::app::native_drawing::set_zoom_edge_pan(
                             parsed.state.zoom_pan_mode.as_deref() != Some("follow"),
                         );
+                        crate::app::native_drawing::set_zoom_lens(match parsed.state.zoom_shape.as_deref() {
+                            Some("circle") => 1,
+                            Some("rounded") => 2,
+                            _ => 0,
+                        });
                     }
                 }
             }
@@ -352,6 +357,9 @@ struct DrawingToolbarState {
     /// Screen magnifier panning: "edge" (default) or "follow".
     #[serde(default, rename = "zoomPanMode")]
     zoom_pan_mode: Option<String>,
+    /// Magnifier shape: "full" (default), "circle" or "rounded".
+    #[serde(default, rename = "zoomShape")]
+    zoom_shape: Option<String>,
 }
 
 #[derive(Debug, Deserialize)]

@@ -64,6 +64,8 @@ export const normalizeRulerUnit = (value: unknown): RulerUnit =>
 export type RadialStyle = DrawingThemeId;
 export const normalizeRadialStyle = normalizeDrawingTheme;
 
+export type ZoomShape = "full" | "circle" | "rounded";
+const normalizeZoomShape = (value: unknown): ZoomShape => (value === "circle" || value === "rounded" ? value : "full");
 export type ZoomPanMode = "edge" | "follow";
 const normalizeZoomPanMode = (value: unknown): ZoomPanMode => (value === "follow" ? "follow" : "edge");
 
@@ -96,6 +98,7 @@ interface DrawingToolbarState {
   radialColors: [string, string];
   /** Screen magnifier panning: glide near the edges, or follow the pointer. */
   zoomPanMode: ZoomPanMode;
+  zoomShape: ZoomShape;
   /** Size of the single-icon buttons (tools, group, clear); grouped small icons never shrink. */
   iconSize: ToolbarIconSize;
   /** The four color swatches on the drawing toolbar. */
@@ -133,6 +136,7 @@ interface DrawingToolbarActions {
   setRadialColor: (index: 0 | 1, color: string) => void;
   setToolbarColor: (index: 0 | 1 | 2 | 3, color: string) => void;
   setZoomPanMode: (mode: ZoomPanMode) => void;
+  setZoomShape: (shape: ZoomShape) => void;
   setIconSize: (size: ToolbarIconSize) => void;
   setHoverEdit: (id: DrawingTool, enabled: boolean) => void;
   setItems: (items: DrawingToolbarItem[]) => void;
@@ -210,6 +214,8 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
     radialColors: [...DEFAULT_RADIAL_COLORS],
     toolbarColors: [...DEFAULT_TOOLBAR_COLORS],
     zoomPanMode: "edge",
+    zoomShape: "full",
+    setZoomShape: (shape) => set({ zoomShape: normalizeZoomShape(shape) }),
     setZoomPanMode: (mode) => set({ zoomPanMode: normalizeZoomPanMode(mode) }),
     iconSize: DEFAULT_ICON_SIZE,
     setIconSize: (size) => set({ iconSize: normalizeIconSize(size) }),
@@ -296,6 +302,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           radialColors: normalizeRadialColors(state.radialColors),
           toolbarColors: normalizeToolbarColors(state.toolbarColors),
           zoomPanMode: normalizeZoomPanMode(state.zoomPanMode),
+          zoomShape: normalizeZoomShape(state.zoomShape),
           iconSize: normalizeIconSize(state.iconSize),
           items: normalizeDrawingToolbarItems(state.items),
           side: normalizeDrawingToolbarSide(state.side),
@@ -331,6 +338,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           radialColors: normalizeRadialColors(state.radialColors),
           toolbarColors: normalizeToolbarColors(state.toolbarColors),
           zoomPanMode: normalizeZoomPanMode(state.zoomPanMode),
+          zoomShape: normalizeZoomShape(state.zoomShape),
           iconSize: normalizeIconSize(state.iconSize),
           hoverEdit: state.hoverEdit ?? {},
           items: normalizeDrawingToolbarItems(state.items),

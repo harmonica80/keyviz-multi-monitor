@@ -42,6 +42,8 @@ export const GeneralSettings = () => {
 
     const zoomPanMode = useDrawingToolbar(state => state.zoomPanMode);
     const setZoomPanMode = useDrawingToolbar(state => state.setZoomPanMode);
+    const zoomShape = useDrawingToolbar(state => state.zoomShape);
+    const setZoomShape = useDrawingToolbar(state => state.setZoomShape);
     const askClearOnExit = useDrawingToolbar(state => state.askClearOnExit);
     const setAskClearOnExit = useDrawingToolbar(state => state.setAskClearOnExit);
     const direction = useKeyStyle(state => state.appearance.flexDirection);
@@ -259,6 +261,26 @@ export const GeneralSettings = () => {
                             invoke("set_drawing_shortcuts", { zoomShortcut: shortcut });
                         }}
                     />
+                    <div className="flex flex-col gap-2 rounded-lg border px-3 py-2">
+                        <span className="text-sm font-medium">{t("Magnifier shape")}</span>
+                        <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">
+                            {(["full", "circle", "rounded"] as const).map((shape) => (
+                                <label key={shape} className="flex cursor-pointer items-center gap-2">
+                                    <input
+                                        type="radio"
+                                        name="zoom-shape"
+                                        checked={zoomShape === shape}
+                                        onChange={() => {
+                                            setZoomShape(shape);
+                                            invoke("set_zoom_lens_shape", { shape: shape === "circle" ? 1 : shape === "rounded" ? 2 : 0 }).catch(console.error);
+                                        }}
+                                    />
+                                    {t(shape === "full" ? "Whole screen" : shape === "circle" ? "Local magnifier: circle" : "Local magnifier: rounded rectangle")}
+                                </label>
+                            ))}
+                        </div>
+                        <span className="text-xs text-muted-foreground">{t("The local magnifier is a small lens beside the mouse; everything underneath keeps working. Wheel (or Ctrl+wheel) changes the zoom level. Windows only.")}</span>
+                    </div>
                     <div className="flex flex-col gap-2 rounded-lg border px-3 py-2">
                         <span className="text-sm font-medium">{t("Magnifier panning")}</span>
                         <div className="flex flex-wrap gap-x-5 gap-y-1 text-sm">

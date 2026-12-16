@@ -68,6 +68,7 @@ mod platform {
     include!("drawing_radial.rs");
     include!("drawing_radial_render.rs");
     include!("drawing_export.rs");
+    include!("drawing_lens.rs");
     include!("drawing_zoom.rs");
     include!("drawing_snip.rs");
     include!("drawing_mosaic.rs");
@@ -5627,7 +5628,8 @@ mod platform {
         let custom = match tool {
             NativeTool::Pen => create_pen_cursor(),
             NativeTool::Eraser => create_eraser_cursor(width),
-            NativeTool::Number => create_number_cursor(next_number, color, width, rounded, label),
+            // The number tool uses the plain cross; the next number appears only once placed.
+            NativeTool::Number => None,
             NativeTool::CheckMark | NativeTool::CrossMark => {
                 create_stamp_cursor(tool, color, width)
             }
@@ -6709,6 +6711,8 @@ mod platform_stub {
     }
 
     pub fn set_zoom_edge_pan(_edge: bool) {}
+
+    pub fn set_zoom_lens(_shape: u8) {}
 
     /// Today's date as `YYYYMMDD` (file names); the system `date` knows the local time zone.
     pub fn snip_date() -> String {
