@@ -1940,10 +1940,18 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
   };
 
   const zoomShape = useDrawingToolbar((state) => state.zoomShape);
-  const cycleZoomShape = () => {
-    const next = zoomShape === "full" ? "circle" : zoomShape === "circle" ? "rounded" : "full";
+  const chooseZoomShape = (next: "full" | "circle" | "rounded") => {
+    if (next === zoomShape) return;
     useDrawingToolbar.getState().setZoomShape(next);
-    void invoke("set_zoom_lens_shape", { shape: next === "circle" ? 1 : next === "rounded" ? 2 : 0 }).catch(console.error);
+    void (async () => {
+      await invoke("set_zoom_lens_shape", { shape: next === "circle" ? 1 : next === "rounded" ? 2 : 0 }).catch(console.error);
+      // A running magnifier restarts at once so the new shape applies without leaving it first.
+      if (zoomActive) {
+        await invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
+        await new Promise((resolve) => window.setTimeout(resolve, 250));
+        await invoke("drawing_set_zoom", { enabled: true }).catch(console.error);
+      }
+    })();
   };
 
   const toggleZoom = () => {
@@ -2555,7 +2563,7 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       zoomActive={zoomActive}
       zoomShortcutLabel={zoomShortcutLabel}
       zoomShape={zoomShape}
-      onCycleZoomShape={cycleZoomShape}
+      onZoomShape={chooseZoomShape}
       onToggleZoom={toggleZoom}
       onSnip={startSnip}
       sendCommand={sendCommand}

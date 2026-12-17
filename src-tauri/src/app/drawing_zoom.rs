@@ -159,6 +159,7 @@ unsafe fn live_zoom_level(zoom: &mut ZoomSession, steps: i32) {
 
 /// Called from the overlay message loop (~60 Hz) while a live zoom runs.
 unsafe fn zoom_tick(state: &mut OverlayState) {
+    let toolbar_rect = state.toolbar_passthrough;
     let monitors: Vec<RECT> = state.surfaces.iter().map(|surface| surface.bounds).collect();
     let Some(zoom) = state.zoom.as_mut().filter(|zoom| zoom.live) else {
         return;
@@ -194,6 +195,11 @@ unsafe fn zoom_tick(state: &mut OverlayState) {
             zoom.target = zoom.offset;
             apply_live_zoom(zoom);
         }
+        return;
+    }
+    // The toolbar is magnified with the desktop: while the pointer is on it the view must stand
+    // still, otherwise panning (toolbar sits at the screen edge) slides it away from the pointer.
+    if toolbar_rect.is_some_and(|bar| point_in(&bar, cursor)) {
         return;
     }
     let rect = zoom.rect;
