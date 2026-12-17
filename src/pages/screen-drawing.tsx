@@ -930,6 +930,7 @@ export default function ScreenDrawing() {
   const zoomTimerRef = useRef(0);
   const lensRef = useRef<LensState | null>(null);
   const lensBadgeTimerRef = useRef(0);
+  const zoomGenRef = useRef(0);
   const toolRef = useRef<Tool>("pen");
   const applyMoveRef = useRef<(point: Point) => void>(() => undefined);
   const backgroundRef = useRef<ImageBitmap | null>(null);
@@ -1694,13 +1695,22 @@ export default function ScreenDrawing() {
         }
         return;
       }
+      if (command.type === "zoom") {
+        // Whatever shape was running, a new zoom command ends it (the shape setting may have changed meanwhile).
+        zoomGenRef.current += 1;
+        window.clearInterval(zoomTimerRef.current);
+        zoomRef.current = null;
+        lensRef.current = null;
+      }
       if (command.type === "zoom" && command.lens) {
         if (command.enabled) {
+          const generation = zoomGenRef.current;
           const shape = command.lens;
           void (async () => {
             try {
               const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex, hideToolbar: true });
               const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
+              if (generation !== zoomGenRef.current) return;
               lensRef.current = { bitmap, level: 2.5, shape, px: window.innerWidth / 2, py: window.innerHeight / 2, badgeUntil: 0 };
               redraw();
             } catch (error) {
@@ -1716,6 +1726,7 @@ export default function ScreenDrawing() {
       }
       if (command.type === "zoom") {
         if (command.enabled) {
+          const generation = zoomGenRef.current;
           finishTextEditor(true);
           void (async () => {
             try {
@@ -1723,6 +1734,7 @@ export default function ScreenDrawing() {
               const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
               const mx = window.innerWidth / 2;
               const my = window.innerHeight / 2;
+              if (generation !== zoomGenRef.current) return;
               zoomRef.current = { bitmap, level: 2, ox: mx - mx / 2, oy: my - my / 2, px: mx, py: my, base: drawingsRef.current.length };
               // With a drawing tool the view stays put and pans when the cursor nears a screen edge.
               window.clearInterval(zoomTimerRef.current);

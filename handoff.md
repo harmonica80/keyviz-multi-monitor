@@ -340,3 +340,4 @@
 - Windows `on_mouse_wheel`：`NativeTool::Select` 也可用滾輪縮放選取物件。
 - 放大鏡形式切換鈕在 `drawing-toolbar-view.tsx`（zoomShape / onCycleZoomShape），設定頁已移除。Windows lens 視窗四周加 `LENS_MARGIN`=16px 透明邊給陰影；倍率標籤 `badge_until` 3 秒；Mac `drawLens` 同步（`badgeUntil`）。
 - 全螢幕放大：`zoom_tick` 在游標位於 `toolbar_passthrough` 內時凍結視角（邊緣平移會把貼邊的工具列推出視野）。形式選項改為 OptionGrid（zoomActive 時顯示），切換時前端先關再開放大鏡。
+- Mac：zoom 指令一律先清除 zoomRef/lensRef 並遞增 zoomGenRef（舊的非同步擷取作廢），修正全螢幕⇄局部切換後殘留狀態導致無法切回。
