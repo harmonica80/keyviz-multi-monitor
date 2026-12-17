@@ -165,7 +165,7 @@ const drawMosaic = (context: CanvasRenderingContext2D, drawing: ShapeDrawing) =>
   context.drawImage(tiny, 0, 0, columns, rows, x, y, columns * block, rows * block);
 };
 
-type LensState = { bitmap: ImageBitmap; level: number; shape: "circle" | "rounded"; px: number; py: number };
+type LensState = { bitmap: ImageBitmap; level: number; shape: "circle" | "rounded"; px: number; py: number; badgeUntil: number };
 
 /** Local magnifier: a circle / rounded rectangle beside the pointer showing the screen snapshot (and the drawings) enlarged. */
 const drawLens = (context: CanvasRenderingContext2D, lens: LensState, drawings: Drawing[]) => {
@@ -187,8 +187,9 @@ const drawLens = (context: CanvasRenderingContext2D, lens: LensState, drawings: 
     else context.roundRect(x, y, lensW, lensH, Math.max(18, lensH * 0.12));
   };
   context.save();
-  context.shadowColor = "rgba(0,0,0,0.35)";
-  context.shadowBlur = 18;
+  context.shadowColor = "rgba(0,0,0,0.22)";
+  context.shadowBlur = 14;
+  context.shadowOffsetY = 3;
   context.fillStyle = "#ffffff";
   outline();
   context.fill();
@@ -205,31 +206,24 @@ const drawLens = (context: CanvasRenderingContext2D, lens: LensState, drawings: 
   context.save();
   outline();
   context.lineWidth = 3;
-  context.strokeStyle = "#1b2233";
+  context.strokeStyle = "#d4d7dd";
   context.stroke();
-  context.strokeStyle = "#e0253c";
-  context.lineWidth = 2;
   const cx = x + lensW / 2;
-  const cy = y + lensH / 2;
-  context.beginPath();
-  context.moveTo(cx - 11, cy);
-  context.lineTo(cx + 11, cy);
-  context.moveTo(cx, cy - 11);
-  context.lineTo(cx, cy + 11);
-  context.stroke();
-  const label = `${Number.isInteger(lens.level) ? lens.level : lens.level.toFixed(2).replace(/0$/, "")}×`;
-  context.font = "700 16px system-ui, sans-serif";
-  const badgeW = context.measureText(label).width + 22;
-  const badgeH = 26;
-  const bx = cx - badgeW / 2;
-  const by = y + lensH - badgeH - (lens.shape === "circle" ? lensH / 9 : 14);
-  context.fillStyle = "#1b2233";
-  context.beginPath();
-  context.roundRect(bx, by, badgeW, badgeH, badgeH / 2);
-  context.fill();
-  context.fillStyle = "#ffffff";
-  context.textBaseline = "middle";
-  context.fillText(label, bx + 11, by + badgeH / 2 + 1);
+  if (Date.now() < lens.badgeUntil) {
+    const label = `${Number.isInteger(lens.level) ? lens.level : lens.level.toFixed(2).replace(/0$/, "")}×`;
+    context.font = "700 16px system-ui, sans-serif";
+    const badgeW = context.measureText(label).width + 22;
+    const badgeH = 26;
+    const bx = cx - badgeW / 2;
+    const by = y + lensH - badgeH - (lens.shape === "circle" ? lensH / 9 : 14);
+    context.fillStyle = "rgba(27,34,51,0.85)";
+    context.beginPath();
+    context.roundRect(bx, by, badgeW, badgeH, badgeH / 2);
+    context.fill();
+    context.fillStyle = "#ffffff";
+    context.textBaseline = "middle";
+    context.fillText(label, bx + 11, by + badgeH / 2 + 1);
+  }
   context.restore();
 };
 
@@ -935,6 +929,7 @@ export default function ScreenDrawing() {
   const zoomLayerRef = useRef<HTMLCanvasElement | null>(null);
   const zoomTimerRef = useRef(0);
   const lensRef = useRef<LensState | null>(null);
+  const lensBadgeTimerRef = useRef(0);
   const toolRef = useRef<Tool>("pen");
   const applyMoveRef = useRef<(point: Point) => void>(() => undefined);
   const backgroundRef = useRef<ImageBitmap | null>(null);
@@ -1706,7 +1701,7 @@ export default function ScreenDrawing() {
             try {
               const buffer = await invoke<ArrayBuffer>("mac_drawing_capture_screen", { index: canvasIndex, hideToolbar: true });
               const bitmap = await createImageBitmap(new Blob([buffer], { type: "image/png" }));
-              lensRef.current = { bitmap, level: 2.5, shape, px: window.innerWidth / 2, py: window.innerHeight / 2 };
+              lensRef.current = { bitmap, level: 2.5, shape, px: window.innerWidth / 2, py: window.innerHeight / 2, badgeUntil: 0 };
               redraw();
             } catch (error) {
               console.error(error);
@@ -1942,6 +1937,13 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       console.error(error);
       setOperationHint({ text: t(String(error)) });
     }
+  };
+
+  const zoomShape = useDrawingToolbar((state) => state.zoomShape);
+  const cycleZoomShape = () => {
+    const next = zoomShape === "full" ? "circle" : zoomShape === "circle" ? "rounded" : "full";
+    useDrawingToolbar.getState().setZoomShape(next);
+    void invoke("set_zoom_lens_shape", { shape: next === "circle" ? 1 : next === "rounded" ? 2 : 0 }).catch(console.error);
   };
 
   const toggleZoom = () => {
@@ -2213,6 +2215,9 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
     const lens = lensRef.current;
     if (lens) {
       lens.level = Math.min(10, Math.max(1, lens.level + (event.deltaY < 0 ? 0.25 : -0.25)));
+      lens.badgeUntil = Date.now() + 3000;
+      window.clearTimeout(lensBadgeTimerRef.current);
+      lensBadgeTimerRef.current = window.setTimeout(() => redraw(), 3050);
       redraw();
       return;
     }
@@ -2549,6 +2554,8 @@ ${t("1. JSON file opened. Use the Select tool to move, resize or recolor objects
       color={selectionState.count > 0 ? selectionState.color ?? "" : color}
       zoomActive={zoomActive}
       zoomShortcutLabel={zoomShortcutLabel}
+      zoomShape={zoomShape}
+      onCycleZoomShape={cycleZoomShape}
       onToggleZoom={toggleZoom}
       onSnip={startSnip}
       sendCommand={sendCommand}

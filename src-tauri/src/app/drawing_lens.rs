@@ -22,7 +22,13 @@ struct LensWindow {
     /// Cursor, level and tick of the last picture, to skip identical redraws.
     last: Option<(i32, i32, i64)>,
     ticks: u32,
+    /// Level shown last, and until when the level badge stays visible after a change.
+    prev_level: Option<i64>,
+    badge_until: Option<std::time::Instant>,
 }
+
+/// Transparent margin around the lens that carries the soft shadow.
+const LENS_MARGIN: i32 = 16;
 
 unsafe extern "system" fn lens_window_proc(hwnd: HWND, message: u32, wparam: WPARAM, lparam: LPARAM) -> LRESULT {
     DefWindowProcW(hwnd, message, wparam, lparam)
@@ -69,7 +75,7 @@ unsafe fn create_lens_window(shape: u8, monitor: &RECT) -> Option<LensWindow> {
         PCWSTR(class_name.as_ptr()),
         PCWSTR(name.as_ptr()),
         WS_POPUP,
-        -32000, -32000, size.0, size.1,
+        -32000, -32000, size.0 + 2 * LENS_MARGIN, size.1 + 2 * LENS_MARGIN,
         HWND(0), None, module, None,
     );
     if hwnd.0 == 0 {
@@ -82,7 +88,7 @@ unsafe fn create_lens_window(shape: u8, monitor: &RECT) -> Option<LensWindow> {
         DestroyWindow(hwnd);
         return None;
     }
-    Some(LensWindow { hwnd, shape, size, shown: false, last: None, ticks: 0 })
+    Some(LensWindow { hwnd, shape, size, shown: false, last: None, ticks: 0, prev_level: None, badge_until: None })
 }
 
 unsafe fn destroy_lens_window(lens: LensWindow) {
@@ -110,7 +116,20 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
     };
     let Some(lens) = zoom.lens.as_mut() else { return };
     lens.ticks = lens.ticks.wrapping_add(1);
-    let key = (zoom.cursor.x, zoom.cursor.y, (zoom.level * 100.0) as i64);
+    let level_key = (zoom.level * 100.0) as i64;
+    let now = std::time::Instant::now();
+    if let Some(previous) = lens.prev_level {
+        if previous != level_key {
+            lens.badge_until = Some(now + std::time::Duration::from_secs(3));
+        }
+    }
+    lens.prev_level = Some(level_key);
+    if lens.badge_until.is_some_and(|until| now >= until) {
+        lens.badge_until = None;
+        lens.last = None;
+    }
+    let badge = lens.badge_until.is_some();
+    let key = (zoom.cursor.x, zoom.cursor.y, level_key + if badge { 1_000_000 } else { 0 });
     // Redraw when the pointer or level changed, and now and then because the screen content moves.
     if lens.last == Some(key) && lens.ticks % 8 != 0 {
         return;
@@ -119,11 +138,13 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
     exclude_ring_from_capture(true);
 
     let (w, h) = lens.size;
+    let m = LENS_MARGIN;
+    let (tw, th) = (w + 2 * m, h + 2 * m);
     let level = zoom.level.max(1.0);
     let sw = ((f64::from(w) / level).ceil() as i32 + 1).max(2);
     let sh = ((f64::from(h) / level).ceil() as i32 + 1).max(2);
     let Ok(source) = DibSurface::new(sw, sh) else { return };
-    let Ok(target) = DibSurface::new(w, h) else {
+    let Ok(target) = DibSurface::new(tw, th) else {
         source.free();
         return;
     };
@@ -139,10 +160,11 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
         ROP_CODE(SRCCOPY.0 | CAPTUREBLT.0),
     );
     SetStretchBltMode(target.hdc(), HALFTONE);
-    let _ = StretchBlt(target.hdc(), 0, 0, w, h, source.hdc(), 0, 0, sw, sh, SRCCOPY);
+    let _ = StretchBlt(target.hdc(), m, m, w, h, source.hdc(), 0, 0, sw, sh, SRCCOPY);
     source.free();
 
-    // Level badge (bottom center) drawn with GDI before the shape mask is applied.
+    // Level badge (bottom center), only for 3 seconds after a change; drawn with GDI before the mask.
+    if badge {
     let label: Vec<u16> = format!("{}\u{00d7}", if (level.fract()).abs() < 1e-6 { format!("{level:.0}") } else { format!("{level:.1}") })
         .encode_utf16().collect();
     let font = CreateFontW(-(h / 14).clamp(14, 24), 0, 0, 0, 700, 0, 0, 0, 0, 0, 0, 5, 0,
@@ -151,7 +173,7 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
     let mut extent = SIZE::default();
     let _ = GetTextExtentPoint32W(target.hdc(), &label, &mut extent);
     let (bw, bh) = (extent.cx + 22, extent.cy + 8);
-    let (bx, by) = ((w - bw) / 2, h - bh - if lens.shape == 1 { h / 9 } else { 14 });
+    let (bx, by) = (m + (w - bw) / 2, m + h - bh - if lens.shape == 1 { h / 9 } else { 14 });
     let brush = CreateSolidBrush(COLORREF(0x0033_221b));
     let old_brush = SelectObject(target.hdc(), brush);
     let old_pen = SelectObject(target.hdc(), GetStockObject(NULL_PEN));
@@ -164,30 +186,31 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
     let _ = TextOutW(target.hdc(), bx + 11, by + 4, &label);
     SelectObject(target.hdc(), old_font);
     DeleteObject(font);
+    }
     GdiFlush();
 
-    // Shape mask, border and the red cross, written as premultiplied ARGB.
+    // Shape mask, light-gray border and soft shadow, written as premultiplied ARGB.
     let pixels = target.pixels();
     let shape = lens.shape;
-    for y in 0..h {
-        for x in 0..w {
-            let distance = lens_distance(shape, (w, h), f64::from(x) + 0.5, f64::from(y) + 0.5);
+    for y in 0..th {
+        for x in 0..tw {
+            let distance = lens_distance(shape, (w, h), f64::from(x - m) + 0.5, f64::from(y - m) + 0.5);
             let coverage = (0.5 - distance).clamp(0.0, 1.0);
-            let pixel = &mut pixels[(y * w + x) as usize];
+            let pixel = &mut pixels[(y * tw + x) as usize];
             if coverage <= 0.0 {
-                *pixel = 0;
+                // Shadow: the lens shape pushed 3 px down and blurred over the margin.
+                let shadow_distance = lens_distance(shape, (w, h), f64::from(x - m) + 0.5, f64::from(y - m) - 3.0 + 0.5);
+                let falloff = (1.0 - shadow_distance / f64::from(m)).clamp(0.0, 1.0);
+                let alpha = (falloff * falloff * 0.26 * 255.0) as u32;
+                *pixel = alpha << 24;
                 continue;
             }
             let (mut r, mut g, mut b) = ((*pixel >> 16) & 0xff, (*pixel >> 8) & 0xff, *pixel & 0xff);
-            let (dx, dy) = (x - w / 2, y - h / 2);
-            if (dx.abs() <= 1 && dy.abs() <= 11) || (dy.abs() <= 1 && dx.abs() <= 11) {
-                (r, g, b) = (0xe0, 0x25, 0x3c);
-            }
-            // Dark outline, 3 px wide, just inside the edge.
-            let band = ((distance + 3.0) * 1.0).clamp(0.0, 1.0);
+            // Light-gray border, 3 px wide, just inside the edge.
+            let band = (distance + 3.0).clamp(0.0, 1.0);
             if band > 0.0 {
                 let mix = |c: u32, to: u32| (f64::from(c) * (1.0 - band) + f64::from(to) * band) as u32;
-                (r, g, b) = (mix(r, 0x1b), mix(g, 0x22), mix(b, 0x33));
+                (r, g, b) = (mix(r, 0xd4), mix(g, 0xd7), mix(b, 0xdd));
             }
             let alpha = (coverage * 255.0) as u32;
             *pixel = (alpha << 24)
@@ -207,8 +230,8 @@ unsafe fn render_lens(zoom: &mut ZoomSession) {
     x = x.clamp(monitor.left, (monitor.right - w).max(monitor.left));
     y = y.clamp(monitor.top, (monitor.bottom - h).max(monitor.top));
 
-    let destination = WinPoint { x, y };
-    let size = SIZE { cx: w, cy: h };
+    let destination = WinPoint { x: x - m, y: y - m };
+    let size = SIZE { cx: tw, cy: th };
     let origin = WinPoint { x: 0, y: 0 };
     let blend = BLENDFUNCTION { BlendOp: 0, BlendFlags: 0, SourceConstantAlpha: 255, AlphaFormat: AC_SRC_ALPHA as u8 };
     let updated = UpdateLayeredWindow(

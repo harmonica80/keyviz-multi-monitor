@@ -6,7 +6,7 @@ import type { DrawingToolbarItem, RadialStyle } from "@/stores/drawing_toolbar";
 import { DEFAULT_TOOLBAR_COLORS } from "@/lib/radial-colors";
 import { visibleUnitCount } from "@/lib/toolbar-layout";
 import type { ArrowStyle, LineDash, LineKind, NumberLabel, NumberStyle, RulerBg, RulerUnit, TextOutline } from "@/stores/drawing_toolbar";
-import { Check, EyeOff, FileJson, FolderOpen, GripHorizontal, Group, ImageDown, Keyboard, KeyboardOff, MoreHorizontal, Redo2, Undo2, RefreshCw, Settings, Trash2, X } from "lucide-react";
+import { Circle, Monitor, Check, EyeOff, FileJson, FolderOpen, GripHorizontal, Group, ImageDown, Keyboard, KeyboardOff, MoreHorizontal, Redo2, Undo2, RefreshCw, Settings, Trash2, X } from "lucide-react";
 import { useLayoutEffect, useRef, useState } from "react";
 import type { CSSProperties, ReactNode, Ref } from "react";
 
@@ -82,6 +82,8 @@ interface DrawingToolbarViewProps {
   keyDisplayEnabled?: boolean;
   zoomActive?: boolean;
   zoomShortcutLabel?: string;
+  zoomShape?: "full" | "circle" | "rounded";
+  onCycleZoomShape?: () => void;
   onToggleZoom?: () => void;
   onSnip?: () => void;
   sendCommand?: (command: ToolbarCommand) => void;
@@ -98,6 +100,12 @@ interface DrawingToolbarViewProps {
 }
 
 const noop = () => {};
+
+const RoundedRectIcon = () => (
+  <svg viewBox="0 0 24 24" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+    <rect x="3" y="6" width="18" height="12" rx="5" />
+  </svg>
+);
 
 interface OptionGridProps {
   label: string;
@@ -148,7 +156,7 @@ export function DrawingToolbarView({
   closeShortcutLabel = "", undoShortcutLabel = "",
   selectionState = { count: 0, grouped: false }, operationHint = null,
   probeMenu = false, probe = { busy: false, result: null, run: async () => {} },
-  keyDisplayEnabled = true, zoomActive = false, zoomShortcutLabel = "", onToggleZoom, onSnip,
+  keyDisplayEnabled = true, zoomActive = false, zoomShortcutLabel = "", zoomShape = "full", onCycleZoomShape, onToggleZoom, onSnip,
   sendCommand = noop, setProbeMenu = noop,
   onDrag, onHide, onClose, onToggleKeyDisplay, onSettings, onRecover,
   onSavePng, onSaveJson, onOpenJson,
@@ -205,6 +213,19 @@ export function DrawingToolbarView({
         >
           <Icon />
         </button>
+      );
+      node = (
+        <>
+          {node}
+          <button
+            className="drawing-single drawing-zoom-shape-button"
+            aria-label={t("Magnifier shape")}
+            title={`${t("Magnifier shape")}: ${t(zoomShape === "full" ? "Whole screen" : zoomShape === "circle" ? "Local magnifier: circle" : "Local magnifier: rounded rectangle")}\n${t("Click to switch: whole screen / circle / rounded rectangle")}`}
+            onClick={onCycleZoomShape}
+          >
+            {zoomShape === "full" ? <Monitor /> : zoomShape === "circle" ? <Circle /> : <RoundedRectIcon />}
+          </button>
+        </>
       );
     } else if (id === "snip") {
       node = (

@@ -338,3 +338,4 @@
 - `drawing_lens.rs`：`exclude_ring_from_capture` 在 lens 存活期間對 `KeyvizNativeCursorOverlay` 視窗設 WDA_EXCLUDEFROMCAPTURE，destroy 時還原。
 - Mac lens：`mac_drawing.rs` 的 `zoom_lens`（0/1/2）；前端 `lensRef` + `drawLens`（screen-drawing.tsx），`zoom` 指令帶 `lens: "circle"|"rounded"`，指標座標來自 `zoomPointer`。lens 模式不切換工具、pointer 工具仍可穿透。
 - Windows `on_mouse_wheel`：`NativeTool::Select` 也可用滾輪縮放選取物件。
+- 放大鏡形式切換鈕在 `drawing-toolbar-view.tsx`（zoomShape / onCycleZoomShape），設定頁已移除。Windows lens 視窗四周加 `LENS_MARGIN`=16px 透明邊給陰影；倍率標籤 `badge_until` 3 秒；Mac `drawLens` 同步（`badgeUntil`）。

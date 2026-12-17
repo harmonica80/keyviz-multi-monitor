@@ -63,6 +63,7 @@ const zhTW: Record<string, string> = {
   "Magnify the screen around the mouse, even without opening the drawing toolbar. Scroll the wheel forward to zoom in and back to zoom out, move the mouse to look around, and press the shortcut again, Esc or right-click to leave.": "即時放大滑鼠所在位置（影片等畫面會持續播放），不必先開繪圖工具列也能使用。使用游標工具時可照常操作電腦，按住 Ctrl＋滾輪縮放；選用繪圖工具時直接用滾輪縮放並可在畫面上標註。再按一次快速鍵或按 Esc 即可離開。註：Windows 的全螢幕放大會同時放大所有螢幕。",
   "Magnifier panning": "放大時畫面的移動方式",
   "Magnifier shape": "放大鏡形式",
+  "Click to switch: whole screen / circle / rounded rectangle": "點一下切換:全螢幕／圓形／圓角矩形",
   "Whole screen": "全螢幕放大",
   "Local magnifier: circle": "局部放大：圓形",
   "Local magnifier: rounded rectangle": "局部放大：圓角矩形",
