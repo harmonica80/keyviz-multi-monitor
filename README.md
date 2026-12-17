@@ -4,13 +4,19 @@
 
 This is a customized Windows build based on [mulaRahul/keyviz](https://github.com/mulaRahul/keyviz). It is designed for tutorials, presentations, screen recording, and live teaching workflows, with multi-monitor support, Traditional Chinese UI, cursor highlighting, and on-screen drawing tools.
 
-## 下載最新正式版（v1.0.65）
+## 下載最新正式版（v1.0.66）
 
 **[下載 Keyviz Windows 免安裝版（keyviz-portable.exe）](https://github.com/harmonica80/keyviz-multi-monitor/releases/latest/download/keyviz-portable.exe)**
 
-目前最新正式版為 **v1.0.65**（Claude 修正版）。上方連結直接下載 EXE，不必登入 GitHub，也不必從 Actions 下載測試產物。
+目前最新正式版為 **v1.0.66**（Claude 修正版）。上方連結直接下載 EXE，不必登入 GitHub，也不必從 Actions 下載測試產物。
 
-**macOS 版**：到 [Releases 頁面](https://github.com/harmonica80/keyviz-multi-monitor/releases/latest) 下載 `Keyviz_1.0.65_mac-apple-silicon.dmg`（M 系列晶片）或 `Keyviz_1.0.65_mac-intel.dmg`（Intel）。需在「系統設定 → 隱私權與安全性」授予螢幕錄製、輸入監控、輔助使用權限，設定視窗的「Mac 權限」分頁有說明與連結。
+**macOS 版**：到 [Releases 頁面](https://github.com/harmonica80/keyviz-multi-monitor/releases/latest) 下載 `Keyviz_1.0.66_mac-apple-silicon.dmg`（M 系列晶片）或 `Keyviz_1.0.66_mac-intel.dmg`（Intel）。需在「系統設定 → 隱私權與安全性」授予螢幕錄製、輸入監控、輔助使用權限，設定視窗的「Mac 權限」分頁有說明與連結。
+
+**v1.0.66** 更新內容：
+- 新增局部放大鏡（圓形／圓角矩形，Windows 與 macOS）：啟用放大鏡後，工具列下方可即時切換「全螢幕／圓形／圓角矩形」；淺灰邊框＋微陰影，倍率標籤調整後顯示 3 秒；Windows 放大區域內不顯示滑鼠醒目圓環。
+- 序號工具的游標改為與其他繪圖工具相同的十字；框選物件工具可直接用滾輪縮放物件。
+- Windows 全螢幕放大時，滑鼠在工具列上不再平移畫面，可正常選按。
+- Windows 與 macOS 的 JSON 檔、瀏覽器擴充功能可互相開啟。
 
 **v1.0.65** 更新內容：
 - 繪圖工具列記住上次的方向與上／下邊（橫式），下次開啟維持原樣（Windows、macOS）。
@@ -95,11 +101,11 @@ This is a customized Windows build based on [mulaRahul/keyviz](https://github.co
 
 **v1.0.27** 重點（穩定性與多螢幕）：低階鍵鼠 Hook 回呼瘦身、移除 40ms 快捷鍵輪詢並統一單一路徑、Esc 關閉繪圖只在繪圖中或 Keyviz 自己為前景時生效、置頂看門狗改為「被降級才重排」、支援螢幕接上／拔除時就地重建覆蓋層、設定以前端為單一真相來源、原生執行緒改事件驅動，並新增 `keyviz.log` 診斷記錄。
 
-- [v1.0.65 正式版與更新說明](https://github.com/harmonica80/keyviz-multi-monitor/releases/tag/v1.0.65)
-- [v1.0.65 更新說明檔](release-notes-v1.0.65.md)、[v1.0.64](release-notes-v1.0.64.md)、[v1.0.63](release-notes-v1.0.63.md)、[v1.0.59](release-notes-v1.0.59.md)、[v1.0.54](release-notes-v1.0.54.md)、[v1.0.53](release-notes-v1.0.53.md)、[v1.0.52](release-notes-v1.0.52.md)、[v1.0.51](release-notes-v1.0.51.md)、[v1.0.50](release-notes-v1.0.50.md)、[v1.0.49](release-notes-v1.0.49.md)、[v1.0.48](release-notes-v1.0.48.md)、[v1.0.47](release-notes-v1.0.47.md)、[v1.0.46](release-notes-v1.0.46.md)、[v1.0.45](release-notes-v1.0.45.md)、[v1.0.42](release-notes-v1.0.42.md)、[v1.0.36](release-notes-v1.0.36.md)、[v1.0.35](release-notes-v1.0.35.md)、[v1.0.34](release-notes-v1.0.34.md)、[v1.0.33](release-notes-v1.0.33.md)、[v1.0.32](release-notes-v1.0.32.md)、[v1.0.31](release-notes-v1.0.31.md)、[v1.0.30](release-notes-v1.0.30.md)、[v1.0.29](release-notes-v1.0.29.md)、[v1.0.28](release-notes-v1.0.28.md)、[v1.0.27 更新說明檔](release-notes-v1.0.27.md)
+- [v1.0.66 正式版與更新說明](https://github.com/harmonica80/keyviz-multi-monitor/releases/tag/v1.0.66)
+- [v1.0.66 更新說明檔](release-notes-v1.0.66.md)、[v1.0.65](release-notes-v1.0.65.md)、[v1.0.64](release-notes-v1.0.64.md)、[v1.0.63](release-notes-v1.0.63.md)、[v1.0.59](release-notes-v1.0.59.md)、[v1.0.54](release-notes-v1.0.54.md)、[v1.0.53](release-notes-v1.0.53.md)、[v1.0.52](release-notes-v1.0.52.md)、[v1.0.51](release-notes-v1.0.51.md)、[v1.0.50](release-notes-v1.0.50.md)、[v1.0.49](release-notes-v1.0.49.md)、[v1.0.48](release-notes-v1.0.48.md)、[v1.0.47](release-notes-v1.0.47.md)、[v1.0.46](release-notes-v1.0.46.md)、[v1.0.45](release-notes-v1.0.45.md)、[v1.0.42](release-notes-v1.0.42.md)、[v1.0.36](release-notes-v1.0.36.md)、[v1.0.35](release-notes-v1.0.35.md)、[v1.0.34](release-notes-v1.0.34.md)、[v1.0.33](release-notes-v1.0.33.md)、[v1.0.32](release-notes-v1.0.32.md)、[v1.0.31](release-notes-v1.0.31.md)、[v1.0.30](release-notes-v1.0.30.md)、[v1.0.29](release-notes-v1.0.29.md)、[v1.0.28](release-notes-v1.0.28.md)、[v1.0.27 更新說明檔](release-notes-v1.0.27.md)
 - [修正檔案與交接說明（handoff.md）](handoff.md)
-- [v1.0.65 對應原始碼](https://github.com/harmonica80/keyviz-multi-monitor/tree/v1.0.65)
-- 更新前請先結束舊版，再執行下載的 `keyviz-portable.exe`，並確認標題列顯示 `v1.0.65`。
+- [v1.0.66 對應原始碼](https://github.com/harmonica80/keyviz-multi-monitor/tree/v1.0.66)
+- 更新前請先結束舊版，再執行下載的 `keyviz-portable.exe`，並確認標題列顯示 `v1.0.66`。
 - 發生異常時，診斷記錄位於應用程式日誌資料夾下的 `keyviz.log`，回報問題時請一併附上。
 
 The latest stable release is **v1.0.63** (screenshot history with `,` `.` browsing and R-key area history, quit-time history cleanup, "don't show again" for the save dialog; also arrow/line/shape styles, ruler and protractor, multi-monitor screenshots, close-all for pinned notes; also includes tray menu toggles, collapsible settings sections, Royal Blue theme) (number markers cycle 123 → ABC → Roman numerals with one full-width button); the direct EXE download above needs no GitHub sign-in. v1.0.49/v1.0.50 add number markers in letters (ABC) or digits (123) and a mosaic tool (also a Mosaic slot in the circular menu). v1.0.48 restores the last used drawing tool when re-entering drawing mode with F8. v1.0.47 makes 2/3 the default toolbar icon size. v1.0.46 also scales the toolbar color swatches with the icon size setting. v1.0.45 let the drawing toolbar open at the top or bottom of the screen (horizontal), adds a rounded-rectangle style for number markers and an optional outline (default black) for text. v1.0.42 added screenshot-and-pin sticky notes (toolbar button and radial menu) and a toolbar that adapts to small screens and large system fonts (horizontal near the top/bottom edge, icon size 2/3 or 1/2, overflow "…" panel at 3/4 of the screen), and fixes the blank strip under the vertical toolbar and the occasional "cannot add objects" state. v1.0.36 made the magnifier live (videos keep playing; draw while zoomed; with the pointer tool the computer stays usable, Ctrl+wheel zooms; the view glides only near the edges), saves the screen(s) that have drawings (asking when several do), never captures the mouse highlight circle, and adds a 12-color preset picker in settings. v1.0.33 added a ZoomIt-style screen magnifier (F6 or the toolbar button; wheel to zoom, move the mouse to pan, F6/Esc/right-click to leave), four configurable toolbar colors, and a toolbar check mark that follows the selected object's color. v1.0.32 fixed Ctrl+Z undo / Ctrl+Shift+Z redo sometimes not responding while drawing. v1.0.29–v1.0.31 added saving the screen as PNG or JSON (date+sequence file names, reopen JSON to edit) and right Alt + right-click for the radial menu. Exit the old version before running the new EXE and confirm `v1.0.42` in the title bar. See [release-notes-v1.0.42.md](release-notes-v1.0.42.md) and [handoff.md](handoff.md).
