@@ -105,8 +105,8 @@ export const DRAWING_TOOLS: DrawingToolDefinition[] = [
   { id: "eraser", label: "Eraser", icon: Eraser, canHide: true },
   { id: "select", label: "Select Objects", icon: SquareDashedMousePointer, canHide: true },
   { id: "mosaic", label: "Mosaic", icon: MosaicIcon, canHide: true },
-  { id: "text", label: "Text", icon: Type, canHide: true },
   { id: "line", label: "Line", icon: Minus, canHide: true },
+  { id: "text", label: "Text", icon: Type, canHide: true },
   { id: "ruler", label: "Ruler", icon: Ruler, canHide: true },
   { id: "protractor", label: "Protractor", icon: ProtractorIcon, canHide: true },
 ];

@@ -341,3 +341,9 @@
 - 放大鏡形式切換鈕在 `drawing-toolbar-view.tsx`（zoomShape / onCycleZoomShape），設定頁已移除。Windows lens 視窗四周加 `LENS_MARGIN`=16px 透明邊給陰影；倍率標籤 `badge_until` 3 秒；Mac `drawLens` 同步（`badgeUntil`）。
 - 全螢幕放大：`zoom_tick` 在游標位於 `toolbar_passthrough` 內時凍結視角（邊緣平移會把貼邊的工具列推出視野）。形式選項改為 OptionGrid（zoomActive 時顯示），切換時前端先關再開放大鏡。
 - Mac：zoom 指令一律先清除 zoomRef/lensRef 並遞增 zoomGenRef（舊的非同步擷取作廢），修正全螢幕⇄局部切換後殘留狀態導致無法切回。
+
+### v1.0.67 工具快速鍵
+- `src/lib/tool-hotkeys.ts`：`hotkeyTools`（可見、非 pointer／text 的繪圖工具，前 12 個）、`hotkeyToolForCode`、`hotkeyToolForSlot`。實體鍵位判斷（Digit/Numpad/Minus/Equal/KeyT）。
+- Mac：`screen-drawing.tsx` canvas `keydown` 直接 `drawing_set_tool`。Windows：`native_drawing.rs` `on_key_down` 以掃描碼／VK 算 slot（-1=T），`emit_to("drawing-toolbar","drawing-hotkey",{slot})`，工具列頁面 listener 換算並 `drawing_set_tool`。
+- 觸發條件：非 Pointer 工具、非文字編輯、無進行中繪製、無修飾鍵、非長按。
+- `DRAWING_TOOLS` 預設順序 text 移到 line 之後（只影響新安裝／未自訂者）。按鈕角標 `.drawing-hotkey-badge`。

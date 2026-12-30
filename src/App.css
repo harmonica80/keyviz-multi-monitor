@@ -619,6 +619,21 @@ html.drawing-toolbar-page body {
   height: calc(38px * var(--tb-scale, 1));
 }
 
+.drawing-toolbar .drawing-single {
+  position: relative;
+}
+
+.drawing-toolbar .drawing-hotkey-badge {
+  position: absolute;
+  right: 1px;
+  bottom: 0;
+  font-size: calc(9px * var(--tb-scale, 1));
+  line-height: 1;
+  font-weight: 700;
+  color: #6b7280;
+  pointer-events: none;
+}
+
 .drawing-toolbar .drawing-single svg {
   width: calc(26px * var(--tb-scale, 1));
   height: calc(26px * var(--tb-scale, 1));

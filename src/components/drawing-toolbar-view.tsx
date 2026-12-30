@@ -1,3 +1,4 @@
+import { hotkeyLabels } from "@/lib/tool-hotkeys";
 import { TOOLBAR_ITEM_BY_ID, type DrawingTool } from "@/lib/drawing-tools";
 import { drawingThemeVariables } from "@/lib/drawing-themes";
 import { useTranslation } from "@/lib/i18n";
@@ -159,6 +160,7 @@ export function DrawingToolbarView({
   const { t } = useTranslation();
   const toolButtons = toolbarItems.filter((item) => item.visible).map((item) => TOOLBAR_ITEM_BY_ID[item.id]);
   const COLORS = colors;
+  const keyLabels = hotkeyLabels(toolbarItems);
   const activeColor = color.toLowerCase();
   const horizontal = orientation === "horizontal";
   const [outlinePalette, setOutlinePalette] = useState(false);
@@ -224,10 +226,11 @@ export function DrawingToolbarView({
       node = (
         <button
           className={`drawing-single ${tool === id ? "active" : ""}`}
-          title={`${t(label)}${id !== "pointer" && id !== "select" ? ` (${t("Press Alt to toggle object editing mode")})` : ""}`}
+          title={`${t(label)}${keyLabels[id as DrawingTool] ? ` [${keyLabels[id as DrawingTool]}]` : ""}${id !== "pointer" && id !== "select" ? ` (${t("Press Alt to toggle object editing mode")})` : ""}`}
           onClick={() => void sendCommand({ type: "tool", value: id })}
         >
           <Icon />
+          {keyLabels[id as DrawingTool] && <span className="drawing-hotkey-badge">{keyLabels[id as DrawingTool]}</span>}
         </button>
       );
     }

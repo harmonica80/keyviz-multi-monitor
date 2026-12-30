@@ -2871,6 +2871,36 @@ mod platform {
             }
         }
 
+        // Tool shortcuts: 1…0 - = (main row or number pad) pick the toolbar's tools in order, T the text tool.
+        // Only with a drawing tool selected (the pointer tool leaves the keyboard to other apps), outside text
+        // editing and while nothing is being drawn.
+        if state.edit.is_none() && state.active.is_none() && !matches!(state.tool, NativeTool::Pointer)
+            && lparam.0 & (1 << 30) == 0 {
+            use windows::Win32::UI::Input::KeyboardAndMouse::GetKeyState;
+            let modifier = [0x10, 0x11, 0x5b, 0x5c].iter().any(|key| GetKeyState(*key) < 0)
+                || GetAsyncKeyState(1) < 0 || GetAsyncKeyState(2) < 0;
+            if !modifier {
+                let vk = wparam.0 as u32;
+                let scan = ((lparam.0 >> 16) & 0xff) as i32;
+                let extended = lparam.0 & (1 << 24) != 0;
+                let slot: Option<i32> = if (0x60..=0x69).contains(&vk) {
+                    Some((vk as i32 - 0x60 + 9) % 10)
+                } else if vk == 0x6d {
+                    Some(10)
+                } else if !extended && (0x02..=0x0d).contains(&scan) {
+                    Some(scan - 2)
+                } else if !extended && scan == 0x14 {
+                    Some(-1)
+                } else {
+                    None
+                };
+                if let Some(slot) = slot {
+                    let _ = state.app.emit_to("drawing-toolbar", "drawing-hotkey", serde_json::json!({ "slot": slot }));
+                    return true;
+                }
+            }
+        }
+
         match wparam.0 as u32 {
             code if code == VK_RETURN.0 as u32 && state.edit.is_some() => {
                 commit_text_editor(state);

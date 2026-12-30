@@ -1,6 +1,7 @@
 import { useTranslation } from "@/lib/i18n";
 import { RadialMenu } from "@/components/radial-menu";
 import { DEFAULT_RADIAL_COLORS } from "@/lib/radial-colors";
+import { hotkeyToolForCode, hotkeyToolForSlot } from "@/lib/tool-hotkeys";
 import { DrawingToolbarView, DRAWING_TOOLBAR_COLORS, type PanelSide, type ToolbarOrientation } from "@/components/drawing-toolbar-view";
 import { useOverlayProbe } from "@/lib/overlay-probe";
 import { keymaps } from "@/lib/keymaps";
@@ -1007,9 +1008,15 @@ export default function ScreenDrawing() {
     const zoomListener = listen<boolean>("drawing-zoom-changed", (event) => {
       setZoomActive(event.payload);
     });
+    // Windows: the native drawing surface forwards the key (slot in the 1…= row, -1 for T) to the toolbar.
+    const hotkeyListener = listen<{ slot: number }>("drawing-hotkey", (event) => {
+      const picked = hotkeyToolForSlot(event.payload.slot, useDrawingToolbar.getState().items);
+      if (picked) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+    });
     return () => {
       void toolListener.then((unlisten) => unlisten());
       void zoomListener.then((unlisten) => unlisten());
+      void hotkeyListener.then((unlisten) => unlisten());
     };
   }, []);
 
@@ -1843,6 +1850,18 @@ export default function ScreenDrawing() {
       if (event.key === "Delete" && !(event.target instanceof HTMLInputElement) && !zoomRef.current) {
         event.preventDefault();
         void invoke("mac_drawing_delete").catch(console.error);
+      }
+      // Number keys / T pick a tool (not in the pointer tool, while typing text or dragging, or with modifiers).
+      if (
+        !event.ctrlKey && !event.altKey && !event.metaKey && !event.shiftKey && !event.repeat && !activeRef.current && !dragRef.current &&
+        toolRef.current !== "pointer" && !textEditorRef.current && !(event.target instanceof HTMLInputElement) &&
+        !(event.target instanceof HTMLTextAreaElement)
+      ) {
+        const picked = hotkeyToolForCode(event.code, useDrawingToolbar.getState().items);
+        if (picked && picked !== toolRef.current) {
+          event.preventDefault();
+          void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+        }
       }
       if (event.code === "Escape" && (zoomRef.current || lensRef.current)) {
         void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
