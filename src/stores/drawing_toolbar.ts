@@ -99,6 +99,8 @@ interface DrawingToolbarState {
   /** Screen magnifier panning: glide near the edges, or follow the pointer. */
   zoomPanMode: ZoomPanMode;
   zoomShape: ZoomShape;
+  /** Show a short how-to hint whenever a drawing tool is chosen. */
+  toolHints: boolean;
   /** Size of the single-icon buttons (tools, group, clear); grouped small icons never shrink. */
   iconSize: ToolbarIconSize;
   /** The four color swatches on the drawing toolbar. */
@@ -137,6 +139,7 @@ interface DrawingToolbarActions {
   setToolbarColor: (index: 0 | 1 | 2 | 3, color: string) => void;
   setZoomPanMode: (mode: ZoomPanMode) => void;
   setZoomShape: (shape: ZoomShape) => void;
+  setToolHints: (enabled: boolean) => void;
   setIconSize: (size: ToolbarIconSize) => void;
   setHoverEdit: (id: DrawingTool, enabled: boolean) => void;
   setItems: (items: DrawingToolbarItem[]) => void;
@@ -216,6 +219,8 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
     zoomPanMode: "edge",
     zoomShape: "full",
     setZoomShape: (shape) => set({ zoomShape: normalizeZoomShape(shape) }),
+    toolHints: true,
+    setToolHints: (enabled) => set({ toolHints: enabled }),
     setZoomPanMode: (mode) => set({ zoomPanMode: normalizeZoomPanMode(mode) }),
     iconSize: DEFAULT_ICON_SIZE,
     setIconSize: (size) => set({ iconSize: normalizeIconSize(size) }),
@@ -303,6 +308,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           toolbarColors: normalizeToolbarColors(state.toolbarColors),
           zoomPanMode: normalizeZoomPanMode(state.zoomPanMode),
           zoomShape: normalizeZoomShape(state.zoomShape),
+          toolHints: state.toolHints !== false,
           iconSize: normalizeIconSize(state.iconSize),
           items: normalizeDrawingToolbarItems(state.items),
           side: normalizeDrawingToolbarSide(state.side),
@@ -339,6 +345,7 @@ const createDrawingToolbarStore = createSyncedStore<DrawingToolbarStore>(
           toolbarColors: normalizeToolbarColors(state.toolbarColors),
           zoomPanMode: normalizeZoomPanMode(state.zoomPanMode),
           zoomShape: normalizeZoomShape(state.zoomShape),
+          toolHints: state.toolHints !== false,
           iconSize: normalizeIconSize(state.iconSize),
           hoverEdit: state.hoverEdit ?? {},
           items: normalizeDrawingToolbarItems(state.items),

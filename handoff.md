@@ -347,3 +347,4 @@
 - Mac：`screen-drawing.tsx` canvas `keydown` 直接 `drawing_set_tool`。Windows：`native_drawing.rs` `on_key_down` 以掃描碼／VK 算 slot（-1=T），`emit_to("drawing-toolbar","drawing-hotkey",{slot})`，工具列頁面 listener 換算並 `drawing_set_tool`。
 - 觸發條件：非 Pointer 工具、非文字編輯、無進行中繪製、無修飾鍵、非長按。
 - `DRAWING_TOOLS` 預設順序 text 移到 line 之後（只影響新安裝／未自訂者）。按鈕角標 `.drawing-hotkey-badge`。
+- 工具操作提示：store `toolHints`（預設 true）、`src/lib/tool-hints.ts`（每工具一句，英文 key + i18n）、`drawing-tool-changed` listener（僅工具列頁）顯示 4 秒 operationHint；設定頁 general.tsx 有開關。

@@ -1,6 +1,7 @@
 import { useTranslation } from "@/lib/i18n";
 import { RadialMenu } from "@/components/radial-menu";
 import { DEFAULT_RADIAL_COLORS } from "@/lib/radial-colors";
+import { TOOL_HINTS } from "@/lib/tool-hints";
 import { hotkeyToolForCode, hotkeyToolForSlot } from "@/lib/tool-hotkeys";
 import { DrawingToolbarView, DRAWING_TOOLBAR_COLORS, type PanelSide, type ToolbarOrientation } from "@/components/drawing-toolbar-view";
 import { useOverlayProbe } from "@/lib/overlay-probe";
@@ -814,12 +815,12 @@ export default function ScreenDrawing() {
   const maxWidth = tool === "text" ? 45 : MAX_WIDTH;
   const [canUndo, setCanUndo] = useState(false);
   const [canRedo, setCanRedo] = useState(false);
-  const [operationHint, setOperationHint] = useState<{ text: string } | null>(null);
+  const [operationHint, setOperationHint] = useState<{ text: string; ms?: number } | null>(null);
   const [probeMenu, setProbeMenu] = useState(false);
   const probe = useOverlayProbe();
   useEffect(() => {
     if (!operationHint) return;
-    const timer = window.setTimeout(() => setOperationHint(null), 1800);
+    const timer = window.setTimeout(() => setOperationHint(null), operationHint.ms ?? 1800);
     return () => window.clearTimeout(timer);
   }, [operationHint]);
   const [keyDisplayEnabled, setKeyDisplayEnabled] = useState(true);
@@ -1004,6 +1005,9 @@ export default function ScreenDrawing() {
   useEffect(() => {
     const toolListener = listen<ToolChangedPayload>("drawing-tool-changed", (event) => {
       setTool(event.payload.tool);
+      if (isToolbar && useDrawingToolbar.getState().toolHints && TOOL_HINTS[event.payload.tool as DrawingTool]) {
+        setOperationHint({ text: t(TOOL_HINTS[event.payload.tool as DrawingTool]), ms: 4000 });
+      }
     });
     const zoomListener = listen<boolean>("drawing-zoom-changed", (event) => {
       setZoomActive(event.payload);
