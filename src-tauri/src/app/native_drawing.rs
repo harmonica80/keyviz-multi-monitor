@@ -2849,6 +2849,15 @@ mod platform {
         }
     }
 
+    /// Whether a tool hotkey may fire now: a drawing tool is selected and neither text editing nor a stroke is in progress.
+    pub fn hotkey_allowed() -> bool {
+        let Some(guard) = lock_overlay_state() else { return false; };
+        match guard.as_ref() {
+            Some(state) => state.edit.is_none() && state.active.is_none() && !matches!(state.tool, NativeTool::Pointer),
+            None => false,
+        }
+    }
+
     unsafe fn on_key_down(hwnd: HWND, wparam: WPARAM, lparam: LPARAM) -> bool {
         let Some(mut state_guard) = lock_overlay_state() else {
             return false;

@@ -354,3 +354,4 @@
 - 字典：`i18n-zh-cn.ts`（OpenCC 轉換+人工修正）、`i18n-ja.ts`、`i18n-ko.ts`（各 387 key，缺漏回退英文）。ja/ko 為 AI 翻譯，建議母語者校閱。
 - `locale-toggle.tsx`：地球圖示下拉，「跟隨系統」+ 5 語言。
 - Rust 托盤：`lib.rs` `TrayStrings`/`tray_strings(locale)` 支援 5 語言；`set_tray_locale` 在 locale 變動時由前端呼叫。
+- Windows 快速鍵修正：覆蓋層不一定擁有鍵盤焦點，WM_KEYDOWN 路徑收不到。`event.rs` 的 `start_clear_shortcut_poller` 加入以 GetAsyncKeyState 邊緣偵測 1…0 - = T，經 `native_drawing::hotkey_allowed()`（非文字編輯、非繪製中、非 Pointer）後 emit `drawing-hotkey`（與原路徑並存，設定同一工具為冪等）。

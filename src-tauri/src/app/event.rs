@@ -245,6 +245,8 @@ fn start_clear_shortcut_poller(app_handle: AppHandle) {
     thread::spawn(move || {
         let (mut was_pointer, mut was_clear, mut was_close, mut was_undo, mut was_zoom) =
             (false, false, false, false, false);
+        // Tool hotkeys (1…0 - = and T): the overlay does not always own keyboard focus, so read the real keyboard.
+        let mut hotkey_was_down = [false; 13];
         loop {
             let (visible, tool_active, pointer, clear, close, undo, zoom) = {
                 let state = app_handle.state::<Mutex<AppState>>();
@@ -266,6 +268,25 @@ fn start_clear_shortcut_poller(app_handle: AppHandle) {
                 (was_pointer, was_clear, was_close, was_undo, was_zoom) = (false, false, false, false, false);
                 thread::sleep(Duration::from_millis(200));
                 continue;
+            }
+            {
+                // (virtual key, alternate virtual key, slot) — slot -1 is T, the text tool.
+                const KEYS: [(i32, i32, i32); 13] = [
+                    (0x31, 0x61, 0), (0x32, 0x62, 1), (0x33, 0x63, 2), (0x34, 0x64, 3), (0x35, 0x65, 4),
+                    (0x36, 0x66, 5), (0x37, 0x67, 6), (0x38, 0x68, 7), (0x39, 0x69, 8), (0x30, 0x60, 9),
+                    (0xbd, 0x6d, 10), (0xbb, 0xbb, 11), (0x54, 0x54, -1),
+                ];
+                let modifier = [0x10, 0x11, 0x12, 0x5b, 0x5c].iter().any(|vk| key_is_down(*vk))
+                    || key_is_down(1) || key_is_down(2);
+                for (index, (vk, alt, slot)) in KEYS.iter().enumerate() {
+                    let down = !modifier && (key_is_down(*vk) || key_is_down(*alt));
+                    if down && !hotkey_was_down[index] && tool_active
+                        && crate::app::native_drawing::hotkey_allowed()
+                    {
+                        let _ = app_handle.emit_to("drawing-toolbar", "drawing-hotkey", serde_json::json!({ "slot": slot }));
+                    }
+                    hotkey_was_down[index] = down;
+                }
             }
             let pointer_down = shortcut_is_down(&pointer);
             if pointer_down && !was_pointer && claim_shortcut(&LAST_POINTER_SHORTCUT_MS) {
