@@ -41,8 +41,6 @@ export const GeneralSettings = () => {
     } = useKeyEvent();
 
     const zoomPanMode = useDrawingToolbar(state => state.zoomPanMode);
-    const toolHints = useDrawingToolbar(state => state.toolHints);
-    const setToolHints = useDrawingToolbar(state => state.setToolHints);
     const setZoomPanMode = useDrawingToolbar(state => state.setZoomPanMode);
     const askClearOnExit = useDrawingToolbar(state => state.askClearOnExit);
     const setAskClearOnExit = useDrawingToolbar(state => state.setAskClearOnExit);
@@ -279,13 +277,6 @@ export const GeneralSettings = () => {
                                 </label>
                             ))}
                         </div>
-                    </div>
-                    <div className="flex items-center justify-between gap-3 rounded-lg border px-3 py-2">
-                        <div className="flex flex-col gap-1">
-                            <span className="text-sm font-medium">{t("Tool usage hints")}</span>
-                            <span className="text-xs text-muted-foreground">{t("Show a short how-to hint at the toolbar each time a drawing tool is chosen.")}</span>
-                        </div>
-                        <Switch aria-label={t("Tool usage hints")} checked={toolHints} onCheckedChange={setToolHints} />
                     </div>
                 </div>
             </ItemContent>

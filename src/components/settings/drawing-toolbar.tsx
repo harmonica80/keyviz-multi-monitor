@@ -49,6 +49,8 @@ export const DrawingToolbarSettings = () => {
   const setSide = useDrawingToolbar((state) => state.setSide);
   const iconSize = useDrawingToolbar((state) => state.iconSize);
   const setIconSize = useDrawingToolbar((state) => state.setIconSize);
+  const toolHints = useDrawingToolbar((state) => state.toolHints);
+  const setToolHints = useDrawingToolbar((state) => state.setToolHints);
   const resetToolbar = useDrawingToolbar((state) => state.resetToolbar);
   const saveDir = useDrawingToolbar((state) => state.saveDir);
   const setSaveDir = useDrawingToolbar((state) => state.setSaveDir);
@@ -199,6 +201,16 @@ export const DrawingToolbarSettings = () => {
             <ToggleGroupItem value="twoThirds" aria-label="2/3" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90">2/3</ToggleGroupItem>
             <ToggleGroupItem value="half" aria-label="1/2" className="data-[state=on]:bg-primary data-[state=on]:text-primary-foreground data-[state=on]:hover:bg-primary/90">1/2</ToggleGroupItem>
           </ToggleGroup>
+        </ItemActions>
+      </Item>
+
+      <Item variant="muted">
+        <ItemContent>
+          <ItemTitle>{t("Tool usage hints")}</ItemTitle>
+          <ItemDescription>{t("Show a short how-to hint at the toolbar each time a drawing tool is chosen.")}</ItemDescription>
+        </ItemContent>
+        <ItemActions>
+          <Switch aria-label={t("Tool usage hints")} checked={toolHints} onCheckedChange={setToolHints} />
         </ItemActions>
       </Item>
 
