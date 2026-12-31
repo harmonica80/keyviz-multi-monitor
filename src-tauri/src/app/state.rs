@@ -227,27 +227,19 @@ impl AppState {
         }
 
         let listening = self.listening;
-        let is_chinese = self.locale == "zh-TW";
+        let locale = self.locale.clone();
         let app_handle = app.clone();
         let toggle = toggle.clone();
         let result = app.run_on_main_thread(move || {
             if listening {
                 println!("Listening enabled");
-                let _ = toggle.set_text(if is_chinese {
-                    "\u{505c}\u{6b62}\u{986f}\u{793a}\u{9375}\u{76e4}\u{6309}\u{9375}"
-                } else {
-                    "Stop Key Display"
-                });
+                let _ = toggle.set_text(crate::tray_strings(&locale).stop_keys);
                 if let Some(tray) = app_handle.tray_by_id("keyviz-tray") {
                     let _ = tray.set_icon(Some(Image::from(include_image!("icons/tray.png"))));
                 }
             } else {
                 println!("Listening disabled");
-                let _ = toggle.set_text(if is_chinese {
-                    "\u{986f}\u{793a}\u{9375}\u{76e4}\u{6309}\u{9375}"
-                } else {
-                    "Show Key Display"
-                });
+                let _ = toggle.set_text(crate::tray_strings(&locale).show_keys);
                 if let Some(tray) = app_handle.tray_by_id("keyviz-tray") {
                     let _ =
                         tray.set_icon(Some(Image::from(include_image!("icons/tray-disabled.png"))));

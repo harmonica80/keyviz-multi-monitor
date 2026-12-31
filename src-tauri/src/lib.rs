@@ -676,21 +676,75 @@ fn toggle_key_display(app: AppHandle) -> Result<bool, String> {
     Ok(app_state.listening)
 }
 
-pub(crate) fn cursor_highlight_label(is_chinese: bool, active: bool) -> &'static str {
-    match (is_chinese, active) {
-        (true, true) => "\u{505c}\u{6b62}\u{6e38}\u{6a19}\u{9192}\u{76ee}\u{6548}\u{679c}",
-        (true, false) => "\u{986f}\u{793a}\u{6e38}\u{6a19}\u{9192}\u{76ee}\u{6548}\u{679c}",
-        (false, true) => "Stop Cursor Highlight",
-        (false, false) => "Show Cursor Highlight",
+/// Tray menu texts of one display language.
+pub(crate) struct TrayStrings {
+    pub stop_keys: &'static str,
+    pub show_keys: &'static str,
+    pub settings: &'static str,
+    pub stop_cursor: &'static str,
+    pub show_cursor: &'static str,
+    pub show_toolbar: &'static str,
+    pub quit: &'static str,
+}
+
+/// Tray menu texts for a locale code (`en`, `zh-TW`, `zh-CN`, `ja`, `ko`); anything else is English.
+pub(crate) fn tray_strings(locale: &str) -> TrayStrings {
+    match locale {
+        "zh-TW" => TrayStrings {
+            stop_keys: "停止顯示鍵盤按鍵",
+            show_keys: "顯示鍵盤按鍵",
+            settings: "開啟設定視窗",
+            stop_cursor: "停止游標醒目效果",
+            show_cursor: "顯示游標醒目效果",
+            show_toolbar: "顯示繪圖工具列",
+            quit: "結束程式",
+        },
+        "zh-CN" => TrayStrings {
+            stop_keys: "停止显示键盘按键",
+            show_keys: "显示键盘按键",
+            settings: "打开设置窗口",
+            stop_cursor: "停止光标高亮效果",
+            show_cursor: "显示光标高亮效果",
+            show_toolbar: "显示绘图工具栏",
+            quit: "退出程序",
+        },
+        "ja" => TrayStrings {
+            stop_keys: "キー表示を停止",
+            show_keys: "キー表示を開始",
+            settings: "設定を開く",
+            stop_cursor: "カーソル強調を停止",
+            show_cursor: "カーソル強調を表示",
+            show_toolbar: "描画ツールバーを表示",
+            quit: "終了",
+        },
+        "ko" => TrayStrings {
+            stop_keys: "키 표시 중지",
+            show_keys: "키 표시 시작",
+            settings: "설정 열기",
+            stop_cursor: "커서 강조 중지",
+            show_cursor: "커서 강조 표시",
+            show_toolbar: "그리기 도구 모음 표시",
+            quit: "종료",
+        },
+        _ => TrayStrings {
+            stop_keys: "Stop Key Display",
+            show_keys: "Show Key Display",
+            settings: "Open Settings",
+            stop_cursor: "Stop Cursor Highlight",
+            show_cursor: "Show Cursor Highlight",
+            show_toolbar: "Show Drawing Toolbar",
+            quit: "Quit",
+        },
     }
 }
 
-fn show_drawing_toolbar_label(is_chinese: bool) -> &'static str {
-    if is_chinese {
-        "\u{986f}\u{793a}\u{7e6a}\u{5716}\u{5de5}\u{5177}\u{5217}"
-    } else {
-        "Show Drawing Toolbar"
-    }
+pub(crate) fn cursor_highlight_label(locale: &str, active: bool) -> &'static str {
+    let strings = tray_strings(locale);
+    if active { strings.stop_cursor } else { strings.show_cursor }
+}
+
+fn show_drawing_toolbar_label(locale: &str) -> &'static str {
+    tray_strings(locale).show_toolbar
 }
 
 /// Opens a pane of macOS System Settings (Privacy & Security); only a fixed list of panes is allowed.
@@ -1250,38 +1304,19 @@ pub fn run() {
             }
 
             // tray actions
-            let is_chinese = app
+            let locale = app
                 .state::<Mutex<AppState>>()
                 .lock()
-                .map(|state| state.locale == "zh-TW")
-                .unwrap_or(false);
-            let toggle_item = MenuItem::with_id(
-                app,
-                "toggle",
-                if is_chinese {
-                    "\u{505c}\u{6b62}\u{986f}\u{793a}\u{9375}\u{76e4}\u{6309}\u{9375}"
-                } else {
-                    "Stop Key Display"
-                },
-                true,
-                None::<&str>,
-            )?;
-            let settings_item = MenuItem::with_id(
-                app,
-                "settings",
-                if is_chinese {
-                    "\u{958b}\u{555f}\u{8a2d}\u{5b9a}\u{8996}\u{7a97}"
-                } else {
-                    "Open Settings"
-                },
-                true,
-                None::<&str>,
-            )?;
+                .map(|state| state.locale.clone())
+                .unwrap_or_else(|_| "zh-TW".to_string());
+            let strings = tray_strings(&locale);
+            let toggle_item = MenuItem::with_id(app, "toggle", strings.stop_keys, true, None::<&str>)?;
+            let settings_item = MenuItem::with_id(app, "settings", strings.settings, true, None::<&str>)?;
             let drawing_item = MenuItem::with_id(
                 app,
                 "cursor-highlight",
                 cursor_highlight_label(
-                    is_chinese,
+                    &locale,
                     app.state::<Mutex<AppState>>()
                         .lock()
                         .map(|state| state.cursor_keep_highlight)
@@ -1293,21 +1328,11 @@ pub fn run() {
             let show_toolbar_item = MenuItem::with_id(
                 app,
                 "show-drawing-toolbar",
-                show_drawing_toolbar_label(is_chinese),
+                show_drawing_toolbar_label(&locale),
                 true,
                 None::<&str>,
             )?;
-            let quit_item = MenuItem::with_id(
-                app,
-                "quit",
-                if is_chinese {
-                    "\u{7d50}\u{675f}\u{7a0b}\u{5f0f}"
-                } else {
-                    "Quit"
-                },
-                true,
-                None::<&str>,
-            )?;
+            let quit_item = MenuItem::with_id(app, "quit", strings.quit, true, None::<&str>)?;
             app.manage(TrayMenuItems {
                 toggle: toggle_item.clone(),
                 drawing: drawing_item.clone(),

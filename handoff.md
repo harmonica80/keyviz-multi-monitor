@@ -348,3 +348,9 @@
 - 觸發條件：非 Pointer 工具、非文字編輯、無進行中繪製、無修飾鍵、非長按。
 - `DRAWING_TOOLS` 預設順序 text 移到 line 之後（只影響新安裝／未自訂者）。按鈕角標 `.drawing-hotkey-badge`。
 - 工具操作提示：store `toolHints`（預設 true）、`src/lib/tool-hints.ts`（每工具一句，英文 key + i18n）、`drawing-tool-changed` listener（僅工具列頁）顯示 4 秒 operationHint；設定頁 general.tsx 有開關。
+
+### v1.0.68 多國語言
+- `src/lib/i18n.ts`：`Locale` = en/zh-TW/zh-CN/ja/ko；`LocalePreference` = auto 或固定語言（預設 auto）。`detectSystemLocale()` 依 `navigator.languages`（zh-Hant/TW/HK/MO→繁中，其餘 zh→簡中）。persist key `keyviz-locale` v1，舊格式 `{locale}` migrate 為固定語言。
+- 字典：`i18n-zh-cn.ts`（OpenCC 轉換+人工修正）、`i18n-ja.ts`、`i18n-ko.ts`（各 387 key，缺漏回退英文）。ja/ko 為 AI 翻譯，建議母語者校閱。
+- `locale-toggle.tsx`：地球圖示下拉，「跟隨系統」+ 5 語言。
+- Rust 托盤：`lib.rs` `TrayStrings`/`tray_strings(locale)` 支援 5 語言；`set_tray_locale` 在 locale 變動時由前端呼叫。

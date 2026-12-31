@@ -89,39 +89,21 @@ pub fn set_tray_locale(app: tauri::AppHandle, locale: String) -> Result<(), Stri
     app_state.locale = locale.clone();
 
     let tray = app.state::<TrayMenuItems>();
-    let is_chinese = locale == "zh-TW";
+    let strings = crate::tray_strings(&locale);
     tray.show_drawing_toolbar
-        .set_text(crate::show_drawing_toolbar_label(is_chinese))
+        .set_text(strings.show_toolbar)
         .map_err(|error| error.to_string())?;
     tray.toggle
-        .set_text(if app_state.listening {
-            if is_chinese {
-                "\u{505c}\u{6b62}\u{986f}\u{793a}\u{9375}\u{76e4}\u{6309}\u{9375}"
-            } else {
-                "Stop Key Display"
-            }
-        } else if is_chinese {
-            "\u{986f}\u{793a}\u{9375}\u{76e4}\u{6309}\u{9375}"
-        } else {
-            "Show Key Display"
-        })
+        .set_text(if app_state.listening { strings.stop_keys } else { strings.show_keys })
         .map_err(|error| error.to_string())?;
     tray.settings
-        .set_text(if is_chinese {
-            "\u{958b}\u{555f}\u{8a2d}\u{5b9a}\u{8996}\u{7a97}"
-        } else {
-            "Open Settings"
-        })
+        .set_text(strings.settings)
         .map_err(|error| error.to_string())?;
     tray.drawing
-        .set_text(crate::cursor_highlight_label(is_chinese, app_state.cursor_keep_highlight))
+        .set_text(crate::cursor_highlight_label(&locale, app_state.cursor_keep_highlight))
         .map_err(|error| error.to_string())?;
     tray.quit
-        .set_text(if is_chinese {
-            "\u{7d50}\u{675f}\u{7a0b}\u{5f0f}"
-        } else {
-            "Quit"
-        })
+        .set_text(strings.quit)
         .map_err(|error| error.to_string())?;
 
     let store = app.store("store.json").map_err(|error| error.to_string())?;
@@ -195,10 +177,10 @@ pub fn set_cursor_settings(
     let mut app_state = state.lock().map_err(|error| error.to_string())?;
     app_state.cursor_window_visible = visible;
     app_state.cursor_update_pending = false;
-    let is_chinese = app_state.locale == "zh-TW";
+    let locale = app_state.locale.clone();
     drop(app_state);
     if let Some(tray) = app.try_state::<TrayMenuItems>() {
-        let _ = tray.drawing.set_text(crate::cursor_highlight_label(is_chinese, keep_highlight));
+        let _ = tray.drawing.set_text(crate::cursor_highlight_label(&locale, keep_highlight));
     }
 
     Ok(())

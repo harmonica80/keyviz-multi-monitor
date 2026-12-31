@@ -1,7 +1,35 @@
 import { create } from "zustand";
 import { createJSONStorage, persist } from "zustand/middleware";
 
-export type Locale = "en" | "zh-TW";
+import { zhCN } from "@/lib/i18n-zh-cn";
+import { ja } from "@/lib/i18n-ja";
+import { ko } from "@/lib/i18n-ko";
+
+export type Locale = "en" | "zh-TW" | "zh-CN" | "ja" | "ko";
+/** What the user chose: a fixed language, or `auto` to follow the system language. */
+export type LocalePreference = "auto" | Locale;
+
+export const LOCALES: { value: Locale; name: string; short: string }[] = [
+  { value: "en", name: "English", short: "EN" },
+  { value: "zh-TW", name: "繁體中文", short: "繁" },
+  { value: "zh-CN", name: "简体中文", short: "简" },
+  { value: "ja", name: "日本語", short: "日" },
+  { value: "ko", name: "한국어", short: "한" },
+];
+
+/** The first language of the system's preference list that the app has a translation for (else English). */
+export const detectSystemLocale = (): Locale => {
+  const languages =
+    typeof navigator === "undefined" ? [] : navigator.languages?.length ? navigator.languages : [navigator.language];
+  for (const raw of languages) {
+    const tag = (raw ?? "").toLowerCase();
+    if (tag.startsWith("zh")) return /hant|-tw|-hk|-mo/.test(tag) ? "zh-TW" : "zh-CN";
+    if (tag.startsWith("ja")) return "ja";
+    if (tag.startsWith("ko")) return "ko";
+    if (tag.startsWith("en")) return "en";
+  }
+  return "en";
+};
 
 const zhTW: Record<string, string> = {
   "Hide toolbar (keep drawings and current tool)": "隱藏工具列（保留筆跡與目前工具）",
@@ -383,6 +411,7 @@ const zhTW: Record<string, string> = {
   "Draw and annotate directly across all displays.": "直接在所有螢幕上繪圖與加註。",
   "Start Drawing": "開始繪圖",
   "Language": "語言",
+  "Follow system": "跟隨系統",
   "English": "英文",
   "Traditional Chinese": "繁體中文",
   "JSON Files": "JSON 檔案",
@@ -394,29 +423,69 @@ const zhTW: Record<string, string> = {
 };
 
 interface LocaleState {
+  /** The saved choice (`auto` follows the system). */
+  preference: LocalePreference;
+  /** The language in use: the choice, or the detected system language for `auto`. */
   locale: Locale;
+  setPreference: (preference: LocalePreference) => void;
   setLocale: (locale: Locale) => void;
 }
+
+const isLocale = (value: unknown): value is Locale => LOCALES.some((entry) => entry.value === value);
+const resolveLocale = (preference: LocalePreference): Locale =>
+  preference === "auto" ? detectSystemLocale() : preference;
 
 export const useLocale = create<LocaleState>()(
   persist(
     (set) => ({
-      locale: "zh-TW",
-      setLocale: (locale) => set({ locale }),
+      preference: "auto",
+      locale: detectSystemLocale(),
+      setPreference: (preference) => set({ preference, locale: resolveLocale(preference) }),
+      setLocale: (locale) => set({ preference: locale, locale }),
     }),
     {
       name: "keyviz-locale",
+      version: 1,
       storage: createJSONStorage(() => localStorage),
+      partialize: (state) => ({ preference: state.preference }),
+      // Earlier versions saved `{ locale }`; that fixed choice stays as it was.
+      migrate: (persisted) => {
+        const old = persisted as { locale?: unknown } | undefined;
+        return { preference: isLocale(old?.locale) ? old.locale : "auto" } as Partial<LocaleState>;
+      },
+      merge: (persisted, current) => {
+        const saved = (persisted as { preference?: unknown } | undefined)?.preference;
+        const preference: LocalePreference = saved === "auto" || isLocale(saved) ? saved : "auto";
+        return { ...current, preference, locale: resolveLocale(preference) };
+      },
     },
   ),
 );
+
+// Other windows share the saved choice: follow changes made in the settings window.
+if (typeof window !== "undefined") {
+  window.addEventListener("storage", (event) => {
+    if (event.key === "keyviz-locale") void useLocale.persist.rehydrate();
+  });
+  useLocale.subscribe((state) => {
+    document.documentElement.lang = state.locale;
+  });
+  document.documentElement.lang = useLocale.getState().locale;
+}
+
+const dictionaries: Partial<Record<Locale, Record<string, string>>> = {
+  "zh-TW": zhTW,
+  "zh-CN": zhCN,
+  ja,
+  ko,
+};
 
 export const translate = (
   locale: Locale,
   key: string,
   values?: Record<string, string | number>,
 ) => {
-  let translated = locale === "zh-TW" ? zhTW[key] ?? key : key;
+  let translated = dictionaries[locale]?.[key] ?? key;
   for (const [name, value] of Object.entries(values ?? {})) {
     translated = translated.split(`{${name}}`).join(String(value));
   }
