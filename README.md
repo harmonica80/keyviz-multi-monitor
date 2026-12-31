@@ -12,6 +12,8 @@ This is a customized Windows build based on [mulaRahul/keyviz](https://github.co
 
 **macOS 版**：到 [Releases 頁面](https://github.com/harmonica80/keyviz-multi-monitor/releases/latest) 下載 `Keyviz_1.0.66_mac-apple-silicon.dmg`（M 系列晶片）或 `Keyviz_1.0.66_mac-intel.dmg`（Intel）。需在「系統設定 → 隱私權與安全性」授予螢幕錄製、輸入監控、輔助使用權限，設定視窗的「Mac 權限」分頁有說明與連結。
 
+**瀏覽器擴充功能**：[Chrome](https://chromewebstore.google.com/detail/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/iipmglaomlchnjeadhhpoaapgnhdfgec)、[Firefox](https://addons.mozilla.org/zh-TW/firefox/addon/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/)，[功能說明](#瀏覽器擴充功能chromefirefox)。
+
 **v1.0.66** 更新內容：
 - 新增局部放大鏡（圓形／圓角矩形，Windows 與 macOS）：啟用放大鏡後，工具列下方可即時切換「全螢幕／圓形／圓角矩形」；淺灰邊框＋微陰影，倍率標籤調整後顯示 3 秒；Windows 放大區域內不顯示滑鼠醒目圓環。
 - 序號工具的游標改為與其他繪圖工具相同的十字；框選物件工具可直接用滾輪縮放物件。
@@ -109,6 +111,23 @@ This is a customized Windows build based on [mulaRahul/keyviz](https://github.co
 - 發生異常時，診斷記錄位於應用程式日誌資料夾下的 `keyviz.log`，回報問題時請一併附上。
 
 The latest stable release is **v1.0.63** (screenshot history with `,` `.` browsing and R-key area history, quit-time history cleanup, "don't show again" for the save dialog; also arrow/line/shape styles, ruler and protractor, multi-monitor screenshots, close-all for pinned notes; also includes tray menu toggles, collapsible settings sections, Royal Blue theme) (number markers cycle 123 → ABC → Roman numerals with one full-width button); the direct EXE download above needs no GitHub sign-in. v1.0.49/v1.0.50 add number markers in letters (ABC) or digits (123) and a mosaic tool (also a Mosaic slot in the circular menu). v1.0.48 restores the last used drawing tool when re-entering drawing mode with F8. v1.0.47 makes 2/3 the default toolbar icon size. v1.0.46 also scales the toolbar color swatches with the icon size setting. v1.0.45 let the drawing toolbar open at the top or bottom of the screen (horizontal), adds a rounded-rectangle style for number markers and an optional outline (default black) for text. v1.0.42 added screenshot-and-pin sticky notes (toolbar button and radial menu) and a toolbar that adapts to small screens and large system fonts (horizontal near the top/bottom edge, icon size 2/3 or 1/2, overflow "…" panel at 3/4 of the screen), and fixes the blank strip under the vertical toolbar and the occasional "cannot add objects" state. v1.0.36 made the magnifier live (videos keep playing; draw while zoomed; with the pointer tool the computer stays usable, Ctrl+wheel zooms; the view glides only near the edges), saves the screen(s) that have drawings (asking when several do), never captures the mouse highlight circle, and adds a 12-color preset picker in settings. v1.0.33 added a ZoomIt-style screen magnifier (F6 or the toolbar button; wheel to zoom, move the mouse to pan, F6/Esc/right-click to leave), four configurable toolbar colors, and a toolbar check mark that follows the selected object's color. v1.0.32 fixed Ctrl+Z undo / Ctrl+Shift+Z redo sometimes not responding while drawing. v1.0.29–v1.0.31 added saving the screen as PNG or JSON (date+sequence file names, reopen JSON to edit) and right Alt + right-click for the radial menu. Exit the old version before running the new EXE and confirm `v1.0.42` in the title bar. See [release-notes-v1.0.42.md](release-notes-v1.0.42.md) and [handoff.md](handoff.md).
+
+## 瀏覽器擴充功能（Chrome／Firefox）
+
+不想安裝桌面版，或只需要在網頁上示範時，可以改用瀏覽器擴充功能：
+
+| 瀏覽器 | 安裝連結 |
+| --- | --- |
+| Chrome | **[Chrome 線上應用程式商店](https://chromewebstore.google.com/detail/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/iipmglaomlchnjeadhhpoaapgnhdfgec)** |
+| Firefox（121 以上） | **[Firefox 附加元件](https://addons.mozilla.org/zh-TW/firefox/addon/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/)** |
+
+- 在網頁分頁上顯示快速鍵、醒目游標，並直接繪圖標註（畫筆、箭頭、形狀、文字、馬賽克、直尺、量角器等），也有放大鏡與截圖釘選。
+- 按 `Alt+Shift+K` 或點工具列圖示，啟用或停用目前分頁的 Keyviz。
+- 標註可存成 JSON，與 Windows、macOS 桌面版互相開啟。
+- 介面支援繁體中文、簡體中文、英文、日文、韓文。
+- 只在一般網頁上運作，不適用於瀏覽器內建頁面（如 `chrome://`、`about:`）與其他應用程式；要在整個螢幕上使用，請下載上方的桌面版。
+
+Browser extensions are also available for [Chrome](https://chromewebstore.google.com/detail/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/iipmglaomlchnjeadhhpoaapgnhdfgec) and [Firefox](https://addons.mozilla.org/zh-TW/firefox/addon/keyviz-%E9%8D%B5%E7%9B%A4%E6%8C%89%E9%8D%B5%E9%A1%AF%E7%A4%BA%E5%99%A8%E8%88%87%E8%9E%A2%E5%B9%95%E7%B9%AA%E5%9C%96/). They show shortcuts, highlight the cursor and let you draw on ordinary web pages; use the desktop build to work across the whole screen.
 
 ## v1.0.26：一致預覽與自訂圓形選單顏色
 
