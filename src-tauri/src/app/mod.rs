@@ -12,5 +12,6 @@ pub mod native_keys;
 pub mod native_loop;
 pub mod snip;
 pub mod state;
+pub mod tool_hint;
 pub mod window;
 pub mod zoom_math;

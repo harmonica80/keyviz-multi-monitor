@@ -978,3 +978,36 @@ body,
 .radial-panel .radial-panel-wide {
   grid-column: span 2;
 }
+
+/* The how-to bubble beside the drawing toolbar (its own window). */
+html.tool-hint-page,
+html.tool-hint-page body,
+html.tool-hint-page #root {
+  margin: 0;
+  overflow: hidden;
+  background: #eef6ff !important;
+}
+
+html.tool-hint-rounded,
+html.tool-hint-rounded body,
+html.tool-hint-rounded #root { background: transparent !important; }
+
+.tool-hint-bubble {
+  position: absolute;
+  top: 0;
+  left: 0;
+  box-sizing: border-box;
+  width: max-content;
+  max-width: 480px;
+  padding: 7px 12px;
+  border: 1px solid #a9cdf2;
+  font-size: 14px;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+  color: #173e65;
+  background: #eef6ff;
+  cursor: default;
+  user-select: none;
+}
+
+.tool-hint-rounded .tool-hint-bubble { border-radius: 10px; }

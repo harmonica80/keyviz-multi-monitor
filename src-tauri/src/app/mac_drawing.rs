@@ -132,6 +132,18 @@ pub fn set_window_level(window: &tauri::WebviewWindow, level: i64) {
 #[cfg(not(target_os = "macos"))]
 pub fn set_window_level(_window: &tauri::WebviewWindow, _level: i64) {}
 
+/// A canvas has its text editor open: number keys and T are text there, not tool hotkeys.
+static EDITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+#[tauri::command]
+pub fn mac_drawing_set_editing(editing: bool) {
+    EDITING.store(editing, std::sync::atomic::Ordering::Relaxed);
+}
+
+pub fn hotkey_allowed() -> bool {
+    !EDITING.load(std::sync::atomic::Ordering::Relaxed)
+}
+
 pub fn raise(app: &AppHandle) {
     let count = state().count;
     for index in 0..count {
@@ -146,6 +158,7 @@ pub fn raise(app: &AppHandle) {
 }
 
 pub fn show(app: &AppHandle, monitors: Vec<(i32, i32, i32, i32)>) {
+    mac_drawing_set_editing(false);
     hide(app);
     let session = {
         let mut state = state();

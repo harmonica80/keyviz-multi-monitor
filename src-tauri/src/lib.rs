@@ -850,6 +850,7 @@ pub(crate) fn close_screen_drawing_impl(app: AppHandle) -> Result<(), String> {
     app_state.drawing_overlay.hide();
     drop(app_state);
     app::snip::close_selection(&app);
+    app::tool_hint::hide(&app);
 
     if let Some(settings) = app.get_webview_window("settings") {
         let _ = settings.set_always_on_top(false);
@@ -1454,6 +1455,11 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_mac_privacy,
             log,
+            app::tool_hint::tool_hint_show,
+            app::tool_hint::tool_hint_current,
+            app::tool_hint::tool_hint_place,
+            app::tool_hint::tool_hint_hide,
+            app::mac_drawing::mac_drawing_set_editing,
             app::confirm::confirm_dialog,
             app::confirm::confirm_dialog_info,
             app::confirm::confirm_dialog_answer,

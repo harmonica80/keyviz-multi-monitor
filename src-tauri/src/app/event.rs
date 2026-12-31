@@ -399,6 +399,25 @@ fn prune_stale_keys(app_state: &mut AppState, current: &str) -> Vec<String> {
     stale
 }
 
+/// Left mouse button held: a stroke or drag may be in progress, so tool hotkeys wait.
+static LEFT_BUTTON_DOWN: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::new(false);
+
+/// Tool hotkey slot of a key name: 0-9 for 1…9 0, 10 for -, 11 for =, -1 for T (the text tool).
+fn tool_hotkey_slot(key: &str) -> Option<i32> {
+    match key {
+        "Minus" | "KpMinus" => return Some(10),
+        "Equal" => return Some(11),
+        "KeyT" => return Some(-1),
+        _ => {}
+    }
+    let digit: i32 = key.strip_prefix("Num").or_else(|| key.strip_prefix("Kp"))?.parse().ok()?;
+    (0..=9).contains(&digit).then_some((digit + 9) % 10)
+}
+
+fn is_modifier_key(key: &str) -> bool {
+    ["Shift", "Control", "Alt", "Meta"].iter().any(|name| key.starts_with(name))
+}
+
 fn shortcut_pressed(pressed_keys: &[String], shortcut: &[String]) -> bool {
     !shortcut.is_empty()
         && shortcut.iter().all(|shortcut_key| {
@@ -625,6 +644,22 @@ fn process_input_event(
                     }
                     return;
                 }
+                // Tool hotkeys, whichever window has the keyboard focus (after a click on the toolbar it is not
+                // the drawing surface). The key still goes on to the key display.
+                if drawing_tool_active
+                    && !LEFT_BUTTON_DOWN.load(Ordering::Relaxed)
+                    && !app_state.pressed_keys.iter().any(|key| is_modifier_key(key))
+                {
+                    if let Some(slot) = tool_hotkey_slot(&key_name) {
+                        let app = app_handle.clone();
+                        // Never lock the overlay while holding the app state lock.
+                        thread::spawn(move || {
+                            if crate::app::native_drawing::hotkey_allowed() {
+                                let _ = app.emit_to("drawing-toolbar", "drawing-hotkey", serde_json::json!({ "slot": slot }));
+                            }
+                        });
+                    }
+                }
                 // check if toggle shortcut is pressed
                 if shortcut_pressed(&app_state.pressed_keys, &app_state.toggle_shortcut) {
                     app_state.toggle_listener(app_handle, toggle_menu_item);
@@ -695,6 +730,7 @@ fn process_input_event(
 
             match event.event_type {
                 EventType::ButtonPress(Button::Left) => {
+                    LEFT_BUTTON_DOWN.store(true, Ordering::Relaxed);
                     if app_state.drawing_input_passthrough {
                         let x = app_state.cursor_x.round() as i32;
                         let y = app_state.cursor_y.round() as i32;
@@ -704,6 +740,7 @@ fn process_input_event(
                     }
                 }
                 EventType::ButtonRelease(Button::Left) => {
+                    LEFT_BUTTON_DOWN.store(false, Ordering::Relaxed);
                     if app_state.drawing_input_passthrough {
                         let x = app_state.cursor_x.round() as i32;
                         let y = app_state.cursor_y.round() as i32;
@@ -850,4 +887,22 @@ fn start_cursor_updater(app_handle: AppHandle) {
             },
         );
     });
+}
+
+#[cfg(test)]
+mod tool_hotkey_tests {
+    use super::{is_modifier_key, tool_hotkey_slot};
+
+    #[test]
+    fn keys_map_to_toolbar_slots() {
+        assert_eq!(tool_hotkey_slot("Num1"), Some(0));
+        assert_eq!(tool_hotkey_slot("Kp5"), Some(4));
+        assert_eq!(tool_hotkey_slot("Num0"), Some(9));
+        assert_eq!(tool_hotkey_slot("KpMinus"), Some(10));
+        assert_eq!(tool_hotkey_slot("KeyT"), Some(-1));
+        for other in ["NumLock", "KpReturn", "KpPlus", "KeyA", "F1"] {
+            assert_eq!(tool_hotkey_slot(other), None, "{other}");
+        }
+        assert!(is_modifier_key("ControlLeft") && !is_modifier_key("Num1"));
+    }
 }

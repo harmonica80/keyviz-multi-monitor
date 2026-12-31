@@ -1,4 +1,4 @@
-import { useTranslation } from "@/lib/i18n";
+import { translate, useLocale, useTranslation } from "@/lib/i18n";
 import { RadialMenu } from "@/components/radial-menu";
 import { DEFAULT_RADIAL_COLORS } from "@/lib/radial-colors";
 import { TOOL_HINTS } from "@/lib/tool-hints";
@@ -1006,18 +1006,31 @@ export default function ScreenDrawing() {
     const toolListener = listen<ToolChangedPayload>("drawing-tool-changed", (event) => {
       setTool(event.payload.tool);
       if (isToolbar && useDrawingToolbar.getState().toolHints && TOOL_HINTS[event.payload.tool as DrawingTool]) {
-        setOperationHint({ text: t(TOOL_HINTS[event.payload.tool as DrawingTool]), ms: 4000 });
+        void invoke("tool_hint_show", { text: translate(useLocale.getState().locale, TOOL_HINTS[event.payload.tool as DrawingTool]), ms: 4000 }).catch(console.error);
       }
     });
     const zoomListener = listen<boolean>("drawing-zoom-changed", (event) => {
       setZoomActive(event.payload);
     });
     // Windows: the native drawing surface forwards the key (slot in the 1…= row, -1 for T) to the toolbar.
+    // The global key listener (all systems) sends the same event.
     const hotkeyListener = listen<{ slot: number }>("drawing-hotkey", (event) => {
+      if (!isToolbar) return;
       const picked = hotkeyToolForSlot(event.payload.slot, useDrawingToolbar.getState().items);
-      if (picked) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+      if (picked && picked !== toolRef.current) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
     });
+    // After a click on a tool button the keyboard focus is in the toolbar window, not on the canvas.
+    const onToolbarKey = (event: KeyboardEvent) => {
+      if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || toolRef.current === "pointer") return;
+      if (event.target instanceof HTMLInputElement && event.target.type !== "range") return;
+      const picked = hotkeyToolForCode(event.code, useDrawingToolbar.getState().items);
+      if (!picked) return;
+      event.preventDefault();
+      if (picked !== toolRef.current) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+    };
+    if (isToolbar) window.addEventListener("keydown", onToolbarKey);
     return () => {
+      window.removeEventListener("keydown", onToolbarKey);
       void toolListener.then((unlisten) => unlisten());
       void zoomListener.then((unlisten) => unlisten());
       void hotkeyListener.then((unlisten) => unlisten());
@@ -1133,6 +1146,7 @@ export default function ScreenDrawing() {
   }, []);
 
   const updateTextEditor = useCallback((editor: TextEditor | null) => {
+    if (!!editor !== !!textEditorRef.current) void invoke("mac_drawing_set_editing", { editing: !!editor }).catch(console.error);
     textEditorRef.current = editor;
     setTextEditor(editor);
   }, []);
@@ -1195,6 +1209,12 @@ export default function ScreenDrawing() {
       document.body.classList.remove("drawing-page", "drawing-toolbar-page");
     };
   }, [isToolbar]);
+
+  // A horizontal toolbar has no room for messages inside its window: show them in the bubble.
+  useEffect(() => {
+    if (!isToolbar || orientation !== "horizontal" || !operationHint) return;
+    void invoke("tool_hint_show", { text: operationHint.text, ms: operationHint.ms ?? 1800 }).catch(console.error);
+  }, [isToolbar, orientation, operationHint]);
 
   const refreshMonitor = useCallback(async () => {
     try {

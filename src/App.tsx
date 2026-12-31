@@ -13,6 +13,7 @@ const Settings = lazy(() => import("./pages/settings"));
 const SnipPage = lazy(() => import("./pages/snip"));
 const PinNotePage = lazy(() => import("./pages/pin-note"));
 const ConfirmPage = lazy(() => import("./pages/confirm"));
+const ToolHintPage = lazy(() => import("./pages/tool-hint"));
 const MacKeysPage = lazy(() => import("./pages/mac-overlays").then((module) => ({ default: module.MacKeysPage })));
 const MacCursorPage = lazy(() => import("./pages/mac-overlays").then((module) => ({ default: module.MacCursorPage })));
 
@@ -53,6 +54,9 @@ function App() {
         </Suspense>
       </AppErrorBoundary>
     );
+  }
+  if (mode === "tool-hint") {
+    return <AppErrorBoundary><Suspense fallback={null}><ToolHintPage /></Suspense></AppErrorBoundary>;
   }
   if (mode === "keys" || mode === "cursor") {
     return (

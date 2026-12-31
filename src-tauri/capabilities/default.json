@@ -12,7 +12,8 @@
     "cursor-overlay-web",
     "snip",
     "pin-*",
-    "confirm-*"
+    "confirm-*",
+    "tool-hint"
   ],
   "permissions": [
     "core:default",

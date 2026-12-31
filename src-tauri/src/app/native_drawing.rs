@@ -6746,6 +6746,10 @@ mod platform_stub {
         false
     }
 
+    pub fn hotkey_allowed() -> bool {
+        crate::app::mac_drawing::hotkey_allowed()
+    }
+
     pub fn zoom_active() -> bool {
         crate::app::mac_drawing::zoom_active()
     }
