@@ -357,3 +357,4 @@
 - Windows 快速鍵修正：覆蓋層不一定擁有鍵盤焦點，WM_KEYDOWN 路徑收不到。`event.rs` 的 `start_clear_shortcut_poller` 加入以 GetAsyncKeyState 邊緣偵測 1…0 - = T，經 `native_drawing::hotkey_allowed()`（非文字編輯、非繪製中、非 Pointer）後 emit `drawing-hotkey`（與原路徑並存，設定同一工具為冪等）。
 - 快速鍵三條路徑（皆送到工具列頁換算工具，同一工具略過）：①`event.rs` 全域監聽 `tool_hotkey_slot`（Windows／Mac，不受焦點影響；Mac 需「輸入監控」權限）②工具列網頁自己的 `keydown`（點過工具列後焦點在這裡，不需權限）③畫布（Mac canvas keydown／Windows WM_KEYDOWN＋輪詢）。Mac 文字編輯中由 `mac_drawing_set_editing` 擋下。
 - 工具提示改為獨立小視窗 `tool-hint`（`tool_hint.rs` + `pages/tool-hint.tsx`）：工具列視窗與工具列同大，橫向時原提示（bottom:-18px）會被裁掉。頁面量測文字後呼叫 `tool_hint_place` 定位（不搶焦點），計時由 Rust 控制。橫向時其他 operationHint 也走這裡。
+- v1.0.69 = v1.0.68 測試版同一份程式，只改版號（1.0.68 前後建置過數次，無法分辨）。已在 GitHub macos-latest runner 實機驗證：以 CGEvent 模擬點擊／按鍵，1～5、數字鍵盤 1、T、畫線後按 3 皆切換工具並顯示提示。
