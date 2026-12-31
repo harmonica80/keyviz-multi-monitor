@@ -359,3 +359,4 @@
 - 工具提示改為獨立小視窗 `tool-hint`（`tool_hint.rs` + `pages/tool-hint.tsx`）：工具列視窗與工具列同大，橫向時原提示（bottom:-18px）會被裁掉。頁面量測文字後呼叫 `tool_hint_place` 定位（不搶焦點），計時由 Rust 控制。橫向時其他 operationHint 也走這裡。
 - v1.0.69 = v1.0.68 測試版同一份程式，只改版號（1.0.68 前後建置過數次，無法分辨）。已在 GitHub macos-latest runner 實機驗證：以 CGEvent 模擬點擊／按鍵，1～5、數字鍵盤 1、T、畫線後按 3 皆切換工具並顯示提示。
 - v1.0.70：「工具操作提示」開關由 general.tsx 移至 drawing-toolbar.tsx（圖示大小與工具列顏色之間）。使用者已實測 1.0.69 的快速鍵與提示在 Windows、Mac 皆正常。
+- v1.0.70 為正式版（1.0.67～1.0.69 僅測試，未發佈）。
