@@ -364,3 +364,4 @@
 ### v1.0.71 截圖釘選快速鍵
 - `tool-hotkeys.ts` 改為 `hotkeyItems`（含 "snip"，排除 pointer/text/zoom），預設順序 snip 在 ruler 前。Mac 畫布按到 snip 時 emit `drawing-radial-snip` 交給工具列頁。
 - 同一按鍵可能由多條路徑送達：`snip_start` 以 `STARTING` 旗標只執行一次。`hotkey_allowed()` 在 `snip_active()` 時回 false。截圖前先 `tool_hint::hide`（有顯示時等 80ms）。
+- Mac `radial_consumes_close()` 原本固定 false，全域監聽收到 Esc 會直接結束繪圖；改接 `mac_drawing::consumes_close()`（截圖／文字編輯／環形選單＋關閉後 500ms）。
