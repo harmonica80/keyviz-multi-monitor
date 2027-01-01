@@ -216,21 +216,22 @@ export function DrawingToolbarView({
         <button
           className="drawing-single drawing-snip-button"
           aria-label={t("Screenshot and pin")}
-          title={`${t("Screenshot and pin")}\n${t("Drag to select an area, then pin it as a sticky note, save, or copy it")}\n${t("Press R to reuse the last area (press again for older ones). Press , to show the previous captured image, . for the next")}`}
+          title={`${t("Screenshot and pin")}${keyLabels.snip ? ` [${keyLabels.snip}]` : ""}\n${t("Drag to select an area, then pin it as a sticky note, save, or copy it")}\n${t("Press R to reuse the last area (press again for older ones). Press , to show the previous captured image, . for the next")}`}
           onClick={onSnip}
         >
           <Icon />
+          {keyLabels.snip && <span className="drawing-hotkey-badge">{keyLabels.snip}</span>}
         </button>
       );
     } else {
       node = (
         <button
           className={`drawing-single ${tool === id ? "active" : ""}`}
-          title={`${t(label)}${keyLabels[id as DrawingTool] ? ` [${keyLabels[id as DrawingTool]}]` : ""}${id !== "pointer" && id !== "select" ? ` (${t("Press Alt to toggle object editing mode")})` : ""}`}
+          title={`${t(label)}${keyLabels[id] ? ` [${keyLabels[id]}]` : ""}${id !== "pointer" && id !== "select" ? ` (${t("Press Alt to toggle object editing mode")})` : ""}`}
           onClick={() => void sendCommand({ type: "tool", value: id })}
         >
           <Icon />
-          {keyLabels[id as DrawingTool] && <span className="drawing-hotkey-badge">{keyLabels[id as DrawingTool]}</span>}
+          {keyLabels[id] && <span className="drawing-hotkey-badge">{keyLabels[id]}</span>}
         </button>
       );
     }

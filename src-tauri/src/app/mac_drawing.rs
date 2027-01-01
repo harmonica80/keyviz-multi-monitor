@@ -141,7 +141,7 @@ pub fn mac_drawing_set_editing(editing: bool) {
 }
 
 pub fn hotkey_allowed() -> bool {
-    !EDITING.load(std::sync::atomic::Ordering::Relaxed)
+    !EDITING.load(std::sync::atomic::Ordering::Relaxed) && !crate::app::snip::snip_active()
 }
 
 pub fn raise(app: &AppHandle) {

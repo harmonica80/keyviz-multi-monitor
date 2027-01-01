@@ -109,9 +109,10 @@ pub fn tool_hint_hide(app: AppHandle) {
     hide(&app);
 }
 
-pub fn hide(app: &AppHandle) {
-    *last() = None;
-    let Some(window) = app.get_webview_window(LABEL) else { return };
+/// Returns whether a hint was up.
+pub fn hide(app: &AppHandle) -> bool {
+    let was_up = last().take().is_some();
+    let Some(window) = app.get_webview_window(LABEL) else { return was_up };
     #[cfg(target_os = "windows")]
     if let Ok(hwnd) = window.hwnd() {
         use windows::Win32::Foundation::HWND;
@@ -122,6 +123,7 @@ pub fn hide(app: &AppHandle) {
     }
     #[cfg(not(target_os = "windows"))]
     let _ = window.hide();
+    was_up
 }
 
 /// Shows the window without taking the keyboard focus from the drawing surface.

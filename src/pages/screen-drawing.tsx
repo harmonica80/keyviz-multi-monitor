@@ -2,7 +2,7 @@ import { translate, useLocale, useTranslation } from "@/lib/i18n";
 import { RadialMenu } from "@/components/radial-menu";
 import { DEFAULT_RADIAL_COLORS } from "@/lib/radial-colors";
 import { TOOL_HINTS } from "@/lib/tool-hints";
-import { hotkeyToolForCode, hotkeyToolForSlot } from "@/lib/tool-hotkeys";
+import { hotkeyItemForCode, hotkeyItemForSlot, type HotkeyItem } from "@/lib/tool-hotkeys";
 import { DrawingToolbarView, DRAWING_TOOLBAR_COLORS, type PanelSide, type ToolbarOrientation } from "@/components/drawing-toolbar-view";
 import { useOverlayProbe } from "@/lib/overlay-probe";
 import { keymaps } from "@/lib/keymaps";
@@ -1012,21 +1012,27 @@ export default function ScreenDrawing() {
     const zoomListener = listen<boolean>("drawing-zoom-changed", (event) => {
       setZoomActive(event.payload);
     });
+    // One key press can arrive by more than one route: choosing the current tool again does nothing, and
+    // `snip_start` ignores a second call.
+    const runHotkey = (picked: HotkeyItem) => {
+      if (picked === "snip") startSnipRef.current();
+      else if (picked !== toolRef.current) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+    };
     // Windows: the native drawing surface forwards the key (slot in the 1…= row, -1 for T) to the toolbar.
     // The global key listener (all systems) sends the same event.
     const hotkeyListener = listen<{ slot: number }>("drawing-hotkey", (event) => {
       if (!isToolbar) return;
-      const picked = hotkeyToolForSlot(event.payload.slot, useDrawingToolbar.getState().items);
-      if (picked && picked !== toolRef.current) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+      const picked = hotkeyItemForSlot(event.payload.slot, useDrawingToolbar.getState().items);
+      if (picked) runHotkey(picked);
     });
     // After a click on a tool button the keyboard focus is in the toolbar window, not on the canvas.
     const onToolbarKey = (event: KeyboardEvent) => {
       if (event.repeat || event.ctrlKey || event.altKey || event.metaKey || event.shiftKey || toolRef.current === "pointer") return;
       if (event.target instanceof HTMLInputElement && event.target.type !== "range") return;
-      const picked = hotkeyToolForCode(event.code, useDrawingToolbar.getState().items);
+      const picked = hotkeyItemForCode(event.code, useDrawingToolbar.getState().items);
       if (!picked) return;
       event.preventDefault();
-      if (picked !== toolRef.current) void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
+      runHotkey(picked);
     };
     if (isToolbar) window.addEventListener("keydown", onToolbarKey);
     return () => {
@@ -1881,8 +1887,12 @@ export default function ScreenDrawing() {
         toolRef.current !== "pointer" && !textEditorRef.current && !(event.target instanceof HTMLInputElement) &&
         !(event.target instanceof HTMLTextAreaElement)
       ) {
-        const picked = hotkeyToolForCode(event.code, useDrawingToolbar.getState().items);
-        if (picked && picked !== toolRef.current) {
+        const picked = hotkeyItemForCode(event.code, useDrawingToolbar.getState().items);
+        if (picked === "snip") {
+          event.preventDefault();
+          // The toolbar page starts the screenshot (same event as the circular menu).
+          void emit("drawing-radial-snip");
+        } else if (picked && picked !== toolRef.current) {
           event.preventDefault();
           void invoke("drawing_set_tool", { tool: picked }).catch(console.error);
         }

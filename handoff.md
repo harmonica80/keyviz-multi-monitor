@@ -360,3 +360,7 @@
 - v1.0.69 = v1.0.68 測試版同一份程式，只改版號（1.0.68 前後建置過數次，無法分辨）。已在 GitHub macos-latest runner 實機驗證：以 CGEvent 模擬點擊／按鍵，1～5、數字鍵盤 1、T、畫線後按 3 皆切換工具並顯示提示。
 - v1.0.70：「工具操作提示」開關由 general.tsx 移至 drawing-toolbar.tsx（圖示大小與工具列顏色之間）。使用者已實測 1.0.69 的快速鍵與提示在 Windows、Mac 皆正常。
 - v1.0.70 為正式版（1.0.67～1.0.69 僅測試，未發佈）。
+
+### v1.0.71 截圖釘選快速鍵
+- `tool-hotkeys.ts` 改為 `hotkeyItems`（含 "snip"，排除 pointer/text/zoom），預設順序 snip 在 ruler 前。Mac 畫布按到 snip 時 emit `drawing-radial-snip` 交給工具列頁。
+- 同一按鍵可能由多條路徑送達：`snip_start` 以 `STARTING` 旗標只執行一次。`hotkey_allowed()` 在 `snip_active()` 時回 false。截圖前先 `tool_hint::hide`（有顯示時等 80ms）。

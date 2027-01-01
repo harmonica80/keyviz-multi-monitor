@@ -160,7 +160,11 @@ export const TOOLBAR_ITEM_BY_ID = {
   snip: { id: "snip", label: "Screenshot and pin", icon: SnipPinIcon, canHide: true },
 } as Record<ToolbarItemId, ToolbarItemDefinition>;
 
-export const TOOLBAR_ITEM_IDS: ToolbarItemId[] = [...DRAWING_TOOLS.map(({ id }) => id), "zoom", "snip"];
+// The screenshot button comes before the ruler so that it gets one of the 12 number-row hotkeys by default.
+export const TOOLBAR_ITEM_IDS: ToolbarItemId[] = [
+  ...DRAWING_TOOLS.flatMap(({ id }): ToolbarItemId[] => (id === "ruler" ? ["snip", id] : [id])),
+  "zoom",
+];
 
 /** Toolbar items that are drawing tools (for the circular menu and tool switching). */
 export const isDrawingToolItem = (id: ToolbarItemId): id is DrawingTool => id !== "zoom" && id !== "snip";

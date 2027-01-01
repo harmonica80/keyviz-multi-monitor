@@ -384,8 +384,24 @@ fn capture_screen_mac(app: &AppHandle) -> Result<(i32, i32, u32, u32), String> {
 #[tauri::command]
 pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        // The same key press can ask twice (several key routes): only the first one starts.
+        static STARTING: AtomicBool = AtomicBool::new(false);
+        struct Reset;
+        impl Drop for Reset {
+            fn drop(&mut self) {
+                STARTING.store(false, Ordering::SeqCst);
+            }
+        }
+        if STARTING.swap(true, Ordering::SeqCst) {
+            return Ok(());
+        }
+        let _reset = Reset;
         if is_open() {
             return Ok(());
+        }
+        // Keep the how-to bubble out of the picture (give the screen a moment to redraw).
+        if crate::app::tool_hint::hide(&app) {
+            std::thread::sleep(std::time::Duration::from_millis(80));
         }
         let overlay = {
             let state = app.state::<Mutex<crate::app::state::AppState>>();
