@@ -1,0 +1,66 @@
+Starting global input listener...
+[settings] LOADED 
+[main] LOADED 
+[cursor-overlay-web] LOADED ?mode=cursor
+open: Ok(())
+[drawing-canvas-0] LOADED ?mode=drawing&i=0
+[drawing-toolbar] LOADED ?mode=drawing-toolbar
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== key 2 (arrow)
+RUST set_tool arrow
+[tool-hint] LOADED ?mode=tool-hint
+=== key = (snip), hint still up
+SNIP requested
+SNIP STARTED 0,0 1024x768
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[snip] LOADED ?mode=snip
+=== key 3 during selection
+[snip] KEYDOWN Digit3 target=BODY
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== drag selection
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== Esc
+[snip] KEYDOWN Escape target=BODY
+[drawing-canvas-0] FOCUS
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== draw, then key =
+[drawing-toolbar] FOCUS
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[drawing-canvas-0] BLUR
+[drawing-toolbar] KEYDOWN Equal target=BODY
+SNIP requested
+SNIP requested
+SNIP STARTED 0,0 1024x768
+[drawing-toolbar] BLUR
+[snip] LOADED ?mode=snip
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== Esc
+[snip] KEYDOWN Escape target=BODY
+[drawing-toolbar] FOCUS
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== key 3
+[drawing-toolbar] KEYDOWN Digit3 target=BODY
+RUST set_tool number
+RUST set_tool number
+=== T, click, type 12
+RUST set_tool text
+[drawing-toolbar] KEYDOWN KeyT target=BODY
+RUST set_tool text
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[drawing-toolbar] BLUR
+[drawing-canvas-0] FOCUS
+2027-01-01 08:31:13.177 keyviz[12757:51605] NSSpellServer dataFromGeneratingCandidatesForSelectedRange timed out, index is 0
+[drawing-canvas-0] KEYDOWN Digit1 target=INPUT
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+[drawing-canvas-0] KEYDOWN Digit2 target=INPUT
+=== Esc in text
+[drawing-canvas-0] KEYDOWN Escape target=INPUT
+[drawing-canvas-0] BLUR
+[drawing-toolbar] FOCUS
+[drawing-toolbar] BTN pen 992 130.9921875 title=Pen [1] (Press Alt to toggle object editing mode) html=26
+=== Esc on drawing
+[drawing-toolbar] KEYDOWN Escape target=BODY
+[drawing-toolbar] BLUR
+=== end
