@@ -6745,7 +6745,7 @@ mod platform_stub {
     }
 
     pub fn radial_consumes_close() -> bool {
-        false
+        crate::app::mac_drawing::consumes_close()
     }
 
     pub fn hotkey_allowed() -> bool {

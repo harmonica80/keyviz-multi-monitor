@@ -137,7 +137,29 @@ static EDITING: std::sync::atomic::AtomicBool = std::sync::atomic::AtomicBool::n
 
 #[tauri::command]
 pub fn mac_drawing_set_editing(editing: bool) {
-    EDITING.store(editing, std::sync::atomic::Ordering::Relaxed);
+    if EDITING.swap(editing, std::sync::atomic::Ordering::Relaxed) && !editing {
+        keep_escape();
+    }
+}
+
+/// When the text editor or the circular menu last closed: the Esc that closed it must not also end the drawing mode
+/// (the page and the global key listener see the same key press, in either order).
+static ESCAPE_USED: Mutex<Option<std::time::Instant>> = Mutex::new(None);
+
+fn keep_escape() {
+    if let Ok(mut used) = ESCAPE_USED.lock() {
+        *used = Some(std::time::Instant::now());
+    }
+}
+
+/// Esc belongs to something open on top of the drawing (screenshot selection, text editor, circular menu).
+pub fn consumes_close() -> bool {
+    crate::app::snip::snip_active()
+        || EDITING.load(std::sync::atomic::Ordering::Relaxed)
+        || state().radial_open.is_some()
+        || ESCAPE_USED
+            .lock()
+            .is_ok_and(|used| used.is_some_and(|at| at.elapsed() < std::time::Duration::from_millis(500)))
 }
 
 pub fn hotkey_allowed() -> bool {
@@ -165,7 +187,9 @@ pub fn show(app: &AppHandle, monitors: Vec<(i32, i32, i32, i32)>) {
         state.session = state.session.wrapping_add(1);
         state.count = monitors.len();
         state.rects = monitors.clone();
-        state.radial_open = None;
+        if state.radial_open.take().is_some() {
+            keep_escape();
+        }
         state.radial_pending = None;
         state.session
     };
@@ -581,7 +605,9 @@ pub fn open_radial(app: &AppHandle) {
 pub fn close_radial(app: &AppHandle) {
     let count = {
         let mut state = state();
-        state.radial_open = None;
+        if state.radial_open.take().is_some() {
+            keep_escape();
+        }
         state.radial_pending = None;
         state.count
     };
@@ -594,7 +620,9 @@ pub fn close_radial(app: &AppHandle) {
 pub fn mac_drawing_radial_closed(app: AppHandle) {
     {
         let mut state = state();
-        state.radial_open = None;
+        if state.radial_open.take().is_some() {
+            keep_escape();
+        }
         state.radial_pending = None;
     }
     apply_passthrough(&app);

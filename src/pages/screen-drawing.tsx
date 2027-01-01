@@ -960,6 +960,8 @@ export default function ScreenDrawing() {
   }, []);
   const textOutlineRef = useRef<string | null>(null);
   const [radial, setRadial] = useState<{ x: number; y: number } | null>(null);
+  const radialRef = useRef(radial);
+  radialRef.current = radial;
   const [radialConfig, setRadialConfig] = useState<{ tools: string[]; rightClick: boolean; style: string; colors: string[] }>({
     tools: [], rightClick: true, style: "pearl", colors: [],
   });
@@ -1900,11 +1902,12 @@ export default function ScreenDrawing() {
       if (event.code === "Escape" && (zoomRef.current || lensRef.current)) {
         void invoke("drawing_set_zoom", { enabled: false }).catch(console.error);
       }
-      if (event.code === "Escape") {
-        setRadial((open) => {
-          if (open) void invoke("mac_drawing_radial_closed").catch(console.error);
-          return null;
-        });
+      if (event.code === "Escape" && radialRef.current) {
+        // This Esc only closes the circular menu, not the drawing mode.
+        event.preventDefault();
+        setRadial(null);
+        void invoke("mac_drawing_radial_closed").catch(console.error);
+        return;
       }
       if (shortcutMatchesEvent(event, drawingCloseShortcut)) {
         event.preventDefault();
