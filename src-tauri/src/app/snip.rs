@@ -384,6 +384,7 @@ fn capture_screen_mac(app: &AppHandle) -> Result<(i32, i32, u32, u32), String> {
 #[tauri::command]
 pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32>) -> Result<(), String> {
     tauri::async_runtime::spawn_blocking(move || {
+        eprintln!("SNIP requested");
         // The same key press can ask twice (several key routes): only the first one starts.
         static STARTING: AtomicBool = AtomicBool::new(false);
         struct Reset;
@@ -420,6 +421,7 @@ pub async fn snip_start(app: AppHandle, dir: Option<String>, history: Option<u32
                 session.dir = dir.clone();
             }
         }
+        eprintln!("SNIP STARTED {left},{top} {width}x{height}");
         ACTIVE.store(true, Ordering::Relaxed);
         HISTORY_LIMIT.store(history.unwrap_or(10).clamp(1, 50), Ordering::Relaxed);
         if let Ok(mut slot) = HISTORY_DIR.lock() {

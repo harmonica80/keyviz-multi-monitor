@@ -1344,6 +1344,13 @@ pub fn run() {
 
             // start global input listener
             start_listener(app_handle.clone(), toggle_item.clone());
+            if std::env::var("KEYVIZ_TEST").is_ok() {
+                let app = app_handle.clone();
+                std::thread::spawn(move || {
+                    std::thread::sleep(std::time::Duration::from_secs(6));
+                    eprintln!("open: {:?}", show_drawing_window(&app));
+                });
+            }
 
             // setup tray menu
             let menu = Menu::with_items(
@@ -1455,6 +1462,7 @@ pub fn run() {
         .invoke_handler(tauri::generate_handler![
             open_mac_privacy,
             log,
+            app::commands::dbg_log,
             app::tool_hint::tool_hint_show,
             app::tool_hint::tool_hint_current,
             app::tool_hint::tool_hint_place,

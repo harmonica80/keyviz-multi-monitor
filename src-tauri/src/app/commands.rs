@@ -236,6 +236,7 @@ pub fn set_main_window_monitor(
 
 #[tauri::command]
 pub fn drawing_set_tool(app: tauri::AppHandle, tool: String) -> Result<(), String> {
+    eprintln!("RUST set_tool {tool}");
     let tool = parse_tool(&tool).ok_or_else(|| format!("Unknown drawing tool: {tool}"))?;
     let state = app.state::<Mutex<AppState>>();
     let mut app_state = state.lock().map_err(|error| error.to_string())?;
@@ -469,4 +470,9 @@ pub async fn drawing_probe_layer(app: tauri::AppHandle, layer: String) -> Result
             "error": result.err().or_else(|| after.err()),
         }))
     }).await.map_err(|e| e.to_string())?
+}
+
+#[tauri::command]
+pub fn dbg_log(window: tauri::WebviewWindow, text: String) {
+    eprintln!("[{}] {text}", window.label());
 }
